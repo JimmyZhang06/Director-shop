@@ -314,9 +314,6 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .chat-scroll {
-  --chat-edge-fade: linear-gradient(to bottom, transparent, #000 1.75rem);
-  -webkit-mask-image: var(--chat-edge-fade);
-  mask-image: var(--chat-edge-fade);
   padding-bottom: calc(4.75rem + var(--composer-offset));
   scroll-padding-bottom: calc(4.75rem + var(--composer-offset));
 }
@@ -445,6 +442,29 @@ input[type="range"]::-webkit-slider-thumb {
   height: 100dvh;
   padding-top: env(safe-area-inset-top);
   --dock-clearance: 0rem;
+  --nav-content-overlap: 1.125rem;
+  --nav-content-fade: 2.5rem;
+  --under-nav-mask: linear-gradient(to bottom, transparent, #000 var(--nav-content-fade));
+}
+
+/* Move the scrolling edge behind the heading and fade the content itself. */
+.app-shell > main {
+  margin-top: calc(0px - var(--nav-content-overlap));
+}
+
+#chatScroll,
+#stage-editor,
+#stage-production,
+.tool-page {
+  -webkit-mask-image: var(--under-nav-mask);
+  mask-image: var(--under-nav-mask);
+  padding-top: var(--nav-content-fade);
+  scroll-padding-top: var(--nav-content-fade);
+}
+
+.app-header :is(.stage-nav, #btnBrandHome, #btnAccount) {
+  position: relative;
+  z-index: 2;
 }
 
 .floating-pill {
@@ -575,7 +595,6 @@ input[type="range"]::-webkit-slider-thumb {
 
 
 .tool-page {
-  padding-top: 1.5rem;
   padding-bottom: calc(1.5rem + var(--dock-clearance));
 }
 
@@ -595,13 +614,17 @@ input[type="range"]::-webkit-slider-thumb {
 @media (max-width: 1023px) {
   .app-shell {
     --bottom-content-fade: linear-gradient(to bottom, #000 calc(100% - 1.125rem), transparent);
+    --under-nav-bottom-mask: linear-gradient(to bottom, transparent, #000 var(--nav-content-fade), #000 calc(100% - 1.125rem), transparent);
   }
 
-  .chat-scroll {
-    --chat-edge-fade: linear-gradient(to bottom, transparent, #000 1rem, #000 calc(100% - 1.125rem), transparent);
+  #chatScroll,
+  #stage-production,
+  .tool-page {
+    -webkit-mask-image: var(--under-nav-bottom-mask);
+    mask-image: var(--under-nav-bottom-mask);
   }
 
-  :is(.tool-page, #stage-production, #copilotStream, .editor-parameters) {
+  :is(#copilotStream, .editor-parameters) {
     -webkit-mask-image: var(--bottom-content-fade);
     mask-image: var(--bottom-content-fade);
   }
@@ -851,14 +874,6 @@ input[type="range"]::-webkit-slider-thumb {
   box-shadow: 0 7px 21px -14px rgba(35, 56, 91, 0.32);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-}
-
-@media (max-width: 1023px) {
-  .tool-page {
-    --tool-fade: linear-gradient(to bottom, transparent, #000 1.125rem, #000 calc(100% - 1.125rem), transparent);
-    -webkit-mask-image: var(--tool-fade);
-    mask-image: var(--tool-fade);
-  }
 }
 
 .select-source {
