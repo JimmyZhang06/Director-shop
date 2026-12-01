@@ -23,33 +23,6 @@ html, body {
   pointer-events: none;
 
 }
-body:is([data-sky="dawn"], [data-sky="auto"]) .sky-backdrop {
-  background:
-    radial-gradient(ellipse 85% 55% at 50% 0%, rgba(173, 212, 245, 0.72) 0%, transparent 65%),
-    radial-gradient(ellipse 90% 55% at 50% 100%, rgba(247, 198, 152, 0.68) 0%, transparent 68%),
-    linear-gradient(180deg, #C9E1F6 0%, #E1EDF8 24%, #F4F3F1 50%, #F9E5D1 79%, #F4CCA6 100%);
-}
-body[data-sky="morning"] .sky-backdrop,
-.sky-cycle-layer[data-sky-layer="morning"] {
-  background:
-    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(132, 187, 248, 0.72) 0%, transparent 65%),
-    radial-gradient(ellipse 85% 55% at 50% 100%, rgba(164, 199, 246, 0.65) 0%, transparent 70%),
-    linear-gradient(180deg, #9CC8F8 0%, #C0DCFA 32%, #E3EFFB 62%, #BDD6F6 100%);
-}
-body[data-sky="afternoon"] .sky-backdrop,
-.sky-cycle-layer[data-sky-layer="afternoon"] {
-  background:
-    radial-gradient(ellipse 85% 50% at 15% 48%, rgba(242, 148, 108, 0.48) 0%, transparent 60%),
-    radial-gradient(ellipse 85% 50% at 88% 46%, rgba(244, 155, 114, 0.48) 0%, transparent 60%),
-    linear-gradient(180deg, #B0B5D6 0%, #D8D1CE 28%, #F4C4AE 55%, #E7D4E0 80%, #F5F1EC 100%);
-}
-body[data-sky="evening"] .sky-backdrop,
-.sky-cycle-layer[data-sky-layer="evening"] {
-  background:
-    radial-gradient(ellipse 85% 55% at 50% 15%, rgba(120, 122, 206, 0.58) 0%, transparent 68%),
-    linear-gradient(180deg, #9E94CE 0%, #7C8BD2 34%, #A9BEE8 68%, #EEF1F4 100%);
-}
-
 .sky-cycle-layer {
   position: absolute;
   inset: 0;
@@ -341,6 +314,9 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .chat-scroll {
+  --chat-edge-fade: linear-gradient(to bottom, transparent, #000 1.75rem);
+  -webkit-mask-image: var(--chat-edge-fade);
+  mask-image: var(--chat-edge-fade);
   padding-bottom: calc(4.75rem + var(--composer-offset));
   scroll-padding-bottom: calc(4.75rem + var(--composer-offset));
 }
@@ -658,7 +634,11 @@ input[type="range"]::-webkit-slider-thumb {
     --bottom-content-fade: linear-gradient(to bottom, #000 calc(100% - 1.125rem), transparent);
   }
 
-  :is(.chat-scroll, .tool-page, #stage-production, #copilotStream, .editor-parameters) {
+  .chat-scroll {
+    --chat-edge-fade: linear-gradient(to bottom, transparent, #000 1rem, #000 calc(100% - 1.125rem), transparent);
+  }
+
+  :is(.tool-page, #stage-production, #copilotStream, .editor-parameters) {
     -webkit-mask-image: var(--bottom-content-fade);
     mask-image: var(--bottom-content-fade);
   }
@@ -1008,3 +988,90 @@ input[type="range"]::-webkit-slider-thumb {
     display: none;
   }
 }
+
+.account-dialog {
+  width: min(calc(100% - 32px), 28rem);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: clamp(22px, 5vw, 34px);
+  border-radius: 28px;
+  overflow: auto;
+  background:
+    radial-gradient(ellipse at 0% 0%, #e0effbee, transparent 60%),
+    radial-gradient(ellipse at 100% 100%, #f9e4d5cc, transparent 58%),
+    #fffffff0;
+  box-shadow: 0 28px 80px -24px #24375360, inset 0 1px 0 #fff;
+}
+
+.account-dialog::backdrop {
+  background: #40547533;
+  backdrop-filter: blur(6px);
+}
+
+.account-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.account-field {
+  display: block;
+  color: #435065;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.account-field[hidden] { display: none; }
+
+.account-field input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 10px 13px;
+  border: 1px solid #6b84a337;
+  border-radius: 13px;
+  background: #ffffffc9;
+  color: #1e2227;
+  font-size: 16px;
+}
+
+.account-field input:focus {
+  border-color: #6687b7;
+  outline: 2px solid #6687b738;
+  outline-offset: 1px;
+}
+
+.account-submit {
+  min-height: 44px;
+  padding: 10px 15px;
+  border-radius: 14px;
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.account-submit:disabled { opacity: .65; }
+
+.account-nav { border-top: 1px solid #6b84a32b; padding-top: 14px; }
+
+.account-link {
+  color: #354e72;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.account-status {
+  margin-top: 12px;
+  color: #354e72;
+  font-size: 13px;
+}
+
+.account-status:empty { display: none; }

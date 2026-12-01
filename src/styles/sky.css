@@ -1,0 +1,88 @@
+body:is([data-sky="dawn"], [data-sky="auto"]) .sky-backdrop,
+.startup-screen {
+  background:
+    radial-gradient(ellipse 85% 55% at 50% 0%, rgba(173, 212, 245, 0.72) 0%, transparent 65%),
+    radial-gradient(ellipse 90% 55% at 50% 100%, rgba(247, 198, 152, 0.68) 0%, transparent 68%),
+    linear-gradient(180deg, #C9E1F6 0%, #E1EDF8 24%, #F4F3F1 50%, #F9E5D1 79%, #F4CCA6 100%);
+}
+body[data-sky="morning"] .sky-backdrop,
+[data-sky-layer="morning"] {
+  background:
+    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(132, 187, 248, 0.72) 0%, transparent 65%),
+    radial-gradient(ellipse 85% 55% at 50% 100%, rgba(164, 199, 246, 0.65) 0%, transparent 70%),
+    linear-gradient(180deg, #9CC8F8 0%, #C0DCFA 32%, #E3EFFB 62%, #BDD6F6 100%);
+}
+body[data-sky="afternoon"] .sky-backdrop,
+[data-sky-layer="afternoon"] {
+  background:
+    radial-gradient(ellipse 85% 50% at 15% 48%, rgba(242, 148, 108, 0.48) 0%, transparent 60%),
+    radial-gradient(ellipse 85% 50% at 88% 46%, rgba(244, 155, 114, 0.48) 0%, transparent 60%),
+    linear-gradient(180deg, #B0B5D6 0%, #D8D1CE 28%, #F4C4AE 55%, #E7D4E0 80%, #F5F1EC 100%);
+}
+body[data-sky="evening"] .sky-backdrop,
+[data-sky-layer="evening"] {
+  background:
+    radial-gradient(ellipse 85% 55% at 50% 15%, rgba(120, 122, 206, 0.58) 0%, transparent 68%),
+    linear-gradient(180deg, #9E94CE 0%, #7C8BD2 34%, #A9BEE8 68%, #EEF1F4 100%);
+}
+
+
+body:has(.startup-screen) { margin: 0; }
+
+.startup-screen {
+  isolation: isolate;
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  padding: 24px;
+  color: #242b35;
+  text-align: center;
+}
+
+.startup-light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  animation: startup-light 2.4s linear infinite;
+}
+
+.startup-light[data-sky-layer="afternoon"] { animation-delay: .6s; }
+.startup-light[data-sky-layer="evening"] { animation-delay: 1.2s; }
+
+.startup-brand {
+  font: 1rem Georgia, serif;
+  letter-spacing: .24em;
+}
+
+.startup-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.startup-retry {
+  position: absolute;
+  top: calc(50% + 28px);
+  justify-self: center;
+  visibility: hidden;
+  color: #435772;
+  font-size: 14px;
+  animation: startup-reveal 0s 9s forwards;
+}
+
+@keyframes startup-light {
+  0%, 56%, 100% { opacity: 0; }
+  25% { opacity: 1; }
+}
+
+@keyframes startup-reveal { to { visibility: visible; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-light { animation: none; }
+}

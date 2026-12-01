@@ -23,6 +23,34 @@ DIRECTOR 是面向小店经营者的短视频创作工作台。通过导演对�
 
 素材工具支持浏览器本地存储。云端语音服务、视频生成队列、SSE 进度推送、云素材上传和成本报表待接入。
 
+## 页面截图
+
+以下截图来自本地开发环境，使用示例店铺、测试账号和 Mock 模型。
+
+### 创意对话
+
+在聊天中查看创意简报，预览镜头卡片，并进入分镜编辑。
+
+![创作工作台中的导演对话、创意简报与镜头卡片](docs/screenshots/workspace.jpg)
+
+### 分镜编辑
+
+按镜头调整口播、时长、运镜和转场，并通过版本选择器查看历史分镜。
+
+![分镜编辑器中的镜头列表、画面预览与参数表单](docs/screenshots/storyboard.jpg)
+
+### 云端项目
+
+从账号菜单打开云端项目，在工作空间内创建项目、打开已有项目或保存当前分镜。
+
+![工作台中的云端项目对话框](docs/screenshots/cloud-projects.jpg)
+
+### AI 管理后台
+
+管理服务商、模型和能力路由，测试连接并查看凭据掩码。
+
+![AI 管理后台的服务商列表与连接测试入口](docs/screenshots/admin.jpg)
+
 ## 快速开始
 
 需要 Node.js 20.19 或更新的 20.x 版本，或者 Node.js 22.12 及以上版本，并安装 npm、Docker Compose v2 和 Python 3。
@@ -75,6 +103,28 @@ Compose 启动 PostgreSQL、Redis、Mailpit 和 FastAPI，并在 API 启动前�
 5. 刷新后重新打开项目，可查看最近 30 个分镜版本和 50 轮对话。写入时会检查项目版本，避免覆盖其他会话的更新。
 
 `platform_operator` 提供只读运营权限，`none` 用于撤销平台角色。工作空间成员管理通过 `/api/v1/workspaces` 下的接口操作。
+
+## 技术实现路径
+
+开发环境中，Vite 代理同源 API 请求，FastAPI 按模块处理账号、项目和管理操作。Alembic 管理 PostgreSQL 表结构，Redis 提供请求限流和项目对话锁。
+
+```mermaid
+flowchart LR
+    UI["Vite 工作台与管理后台"] -->|同源 /api/v1| API["FastAPI"]
+    API -->|会话、权限、项目与配置| DB[("PostgreSQL")]
+    API -->|限流与对话锁| Redis[("Redis")]
+    API -->|邮件验证码| SMTP["SMTP / 开发环境 Mailpit"]
+    API -->|模型路由| Adapter["Mock / OpenAI 兼容适配器"]
+```
+
+| 场景 | 实现路径 |
+| --- | --- |
+| 账号认证 | [账号弹窗](src/features/auth/account.js) → [认证客户端](src/services/auth-api.js) → [认证路由](backend/app/auth.py)。后端使用 Argon2id 验证密码，通过 HttpOnly Cookie 识别会话，并在数据库保存会话令牌摘要 |
+| 项目与分镜 | [云端项目入口](src/features/projects/cloud.js) → [项目客户端](src/services/project-api.js) → [项目路由](backend/app/projects.py)。后端校验工作空间成员权限和预期版本，通过 PostgreSQL 追加分镜快照 |
+| AI 对话 | [聊天入口](src/features/chat/chat.js) → `POST /api/v1/projects/{project_id}/chat` → [能力路由和模型适配器](backend/app/providers.py) → [结构化分镜校验](backend/app/storyboards.py)。后端先检查角色额度，再调用模型，最后写入对话及有变化的分镜版本 |
+| 服务商管理 | [管理页面](src/features/admin/admin.js) → [管理 API](backend/app/admin.py)。后端检查平台角色，把服务商密钥加密保存，并记录配置变更与测试操作 |
+
+[统一 API 客户端](src/services/api-client.js)负责同源 Cookie、请求超时和错误处理。[数据模型](backend/app/models.py)与[数据库迁移](backend/migrations/versions/)定义持久化结构。
 
 ## 配置与部署
 

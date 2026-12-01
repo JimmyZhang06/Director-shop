@@ -11,28 +11,42 @@ const views = {
 
 export function initAccount(button, { openCloud, resetCloud }) {
   const dialog = document.createElement('dialog');
-  dialog.className = 'w-[min(92vw,26rem)] rounded-3xl border border-white/20 bg-zinc-900 p-6 text-white backdrop:bg-black/60';
+  dialog.className = 'account-dialog milk-card text-ink-primary';
   dialog.innerHTML = `
-    <header class="flex items-center justify-between gap-3">
-      <h2 id="accountTitle" class="text-lg font-semibold"></h2>
-      <button type="button" data-close aria-label="关闭">✕</button>
+    <header class="relative pr-10">
+      <button type="button" class="floating-pill account-close" data-close aria-label="关闭">×</button>
+      <div class="mb-4 flex items-center gap-2.5">
+        <img src="/director-atelier-icon.png" alt="" width="30" height="30" class="rounded-lg">
+        <span class="font-serif text-xs tracking-[.24em] text-ink-secondary">DIRECTOR</span>
+      </div>
+      <h2 id="accountTitle" class="font-serif text-2xl font-normal"></h2>
     </header>
-    <form class="mt-4 grid gap-3">
-      <label data-email>邮箱<input class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-800 p-2" name="email" type="email" autocomplete="email" required></label>
-      <label data-password><span></span><input class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-800 p-2" name="password" type="password" minlength="12" maxlength="128" required></label>
-      <label data-code>验证码<input class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-800 p-2" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
-      <button class="rounded-xl bg-white p-2 text-zinc-900" type="submit"></button>
+    <form class="mt-6 grid gap-4">
+      <label class="account-field">邮箱
+        <input name="email" type="email" autocomplete="email" placeholder="name@example.com" required>
+      </label>
+      <label class="account-field" data-password><span></span>
+        <input name="password" type="password" minlength="12" maxlength="128" required>
+      </label>
+      <label class="account-field" data-code>验证码
+        <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+      </label>
+      <button class="voice-orb account-submit mt-1" type="submit"></button>
     </form>
-    <section data-profile hidden class="mt-4">
-      <p data-address></p>
-      <button type="button" class="mr-3 text-sm underline" data-cloud>云端项目</button>
-      <a class="text-sm underline" href="/admin" data-admin hidden>管理后台</a>
+    <section data-profile hidden class="mt-5">
+      <p data-address class="break-all text-sm text-ink-secondary"></p>
       <ul data-workspaces class="my-3 grid gap-1 text-sm"></ul>
-      <button class="mr-3 underline" type="button" data-logout>退出登录</button>
-      <button class="underline" type="button" data-logout-all>退出所有设备</button>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class="voice-orb account-submit" data-cloud>云端项目</button>
+        <a class="account-link" href="/admin" data-admin hidden>管理后台</a>
+      </div>
+      <div class="account-nav mt-5 flex flex-wrap gap-x-4 gap-y-2">
+        <button class="account-link" type="button" data-logout>退出登录</button>
+        <button class="account-link" type="button" data-logout-all>退出所有设备</button>
+      </div>
     </section>
-    <div data-nav class="mt-4 flex flex-wrap gap-3 text-sm"></div>
-    <p data-status class="mt-3 text-sm text-zinc-300" role="status"></p>`;
+    <p data-status class="account-status" role="status"></p>
+    <div data-nav class="account-nav mt-5 flex flex-wrap gap-x-4 gap-y-2"></div>`;
   dialog.setAttribute('aria-labelledby', 'accountTitle');
   document.body.append(dialog);
 
@@ -54,6 +68,8 @@ export function initAccount(button, { openCloud, resetCloud }) {
     form.elements.password.value = '';
     form.elements.code.value = '';
     navigation.replaceChildren();
+    navigation.hidden = !config;
+    navigation.classList.toggle('flex', Boolean(config));
     if (!config) {
       find('[data-address]').textContent = state.user.email;
       find('[data-admin]').hidden = !['platform_super_admin', 'platform_operator'].includes(state.user.platform_role);
@@ -74,9 +90,12 @@ export function initAccount(button, { openCloud, resetCloud }) {
     for (const next of config.next) {
       const link = document.createElement('button');
       link.type = 'button';
-      link.className = 'underline';
+      link.className = 'account-link';
       link.textContent = views[next].title;
-      link.addEventListener('click', () => show(next));
+      link.addEventListener('click', () => {
+        show(next);
+        form.elements.email.focus();
+      });
       navigation.append(link);
     }
   }
@@ -104,6 +123,7 @@ export function initAccount(button, { openCloud, resetCloud }) {
     if (dialog.open) return;
     show(state.user ? 'profile' : 'login', message);
     dialog.showModal();
+    if (!state.user) form.elements.email.focus();
   });
   find('[data-cloud]').addEventListener('click', () => {
     dialog.close();
