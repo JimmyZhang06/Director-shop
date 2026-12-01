@@ -1,6 +1,7 @@
 import { escapeHtml } from '../../shared/dom.js';
 
 const inputStyle = 'tool-input bg-white/85 text-sm';
+const fileInputStyle = 'media-file-input w-full min-w-0 text-sm';
 const buttonStyle = 'floating-pill px-4 py-2 text-sm';
 let database;
 let activeUrls = [];
@@ -111,7 +112,7 @@ export function mountMediaLibrary(host, kind, applyImage, isCurrent) {
   host.innerHTML = `
     <label class="block space-y-2 text-sm font-medium">
       <span>${reference ? '上传参考视频' : '上传图片或视频'}</span>
-      <input type="file" id="localMediaUpload" ${reference ? 'accept="video/*,.mp4,.mov,.webm,.m4v"' : 'accept="image/*,video/*,.mp4,.mov,.webm,.m4v" multiple'} class="${inputStyle}">
+      <input type="file" id="localMediaUpload" ${reference ? 'accept="video/*,.mp4,.mov,.webm,.m4v"' : 'accept="image/*,video/*,.mp4,.mov,.webm,.m4v" multiple'} class="${fileInputStyle}">
     </label>
     <p class="text-xs text-ink-secondary">${reference ? '视频会按时间提取四张预览帧，可选一帧用于当前镜头。' : '图片可用于当前镜头，视频可在素材库预览。'} 文件保存在当前浏览器。</p>
     <p role="status" class="text-sm text-ink-secondary"></p>
@@ -222,7 +223,7 @@ export function mountPerformanceReports(host, demo, Chart, isCurrent) {
   host.innerHTML = `
     <div class="grid gap-3 sm:grid-cols-2">
       <label class="block space-y-2 text-sm font-medium"><span>选择视频或数据集</span><select id="reportVideo" class="${inputStyle}"></select></label>
-      <label class="block space-y-2 text-sm font-medium"><span>导入留存 CSV</span><input id="reportCsv" type="file" accept=".csv,text/csv" class="${inputStyle}"></label>
+      <label class="block space-y-2 text-sm font-medium"><span>导入留存 CSV</span><input id="reportCsv" type="file" accept=".csv,text/csv" class="${fileInputStyle}"></label>
     </div>
     <p class="text-xs text-ink-secondary">可选择已上传的视频再导入，或先导入独立数据集。CSV 表头为 <code>seconds,retention</code>，留存率为 0–100。</p>
     <p role="status" class="text-sm text-ink-secondary"></p>

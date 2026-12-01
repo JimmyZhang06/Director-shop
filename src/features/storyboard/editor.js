@@ -266,7 +266,11 @@ function initEditorNavigation() {
   layout.addEventListener('change', event => {
     if (event.target.matches('[data-editor-shot-select]')) {
       selectShot(event.target.value);
-      preview.querySelector('[data-editor-shot-select]').focus({ preventScroll: true });
+      requestAnimationFrame(() => {
+        const select = preview.querySelector('[data-editor-shot-select]');
+        const control = select.nextElementSibling?.matches('.select-trigger') ? select.nextElementSibling : select;
+        control.focus({ preventScroll: true });
+      });
     }
   });
 

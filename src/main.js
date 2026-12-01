@@ -9,6 +9,7 @@ import { initVoice } from './features/voice/voice.js';
 
 import './styles/main.css';
 import { mountShell } from './app/shell.js';
+import { initCustomSelects } from './shared/select.js';
 import { initMobileKeyboard } from './app/mobile-keyboard.js';
 
 mountShell(document.getElementById('app'));
@@ -41,3 +42,4 @@ document.querySelectorAll('.preset-btn').forEach(button => {
 
 loadPreset('cafe');
 initPanels(renderAll, stopPlayback);
+initCustomSelects(document.getElementById('app'));
