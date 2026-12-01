@@ -39,16 +39,14 @@
     </div>
   </div>
 
-  <div id="voiceControlsBar" class="voice-controls flex items-center justify-center gap-2 shrink-0 w-fit max-w-full mx-auto">
-    <div class="voice-secondary-controls flex items-center rounded-full">
-      <button id="btnVoiceMute" type="button" class="voice-secondary-action flex items-center justify-center rounded-full" aria-label="静音麦克风" aria-pressed="false" title="静音">
-        <i data-lucide="mic" class="w-5 h-5" aria-hidden="true"></i>
-      </button>
-      <button id="btnVoiceInterrupt" type="button" class="voice-secondary-action voice-interrupt rounded-full px-3 text-sm">
-        打断
-      </button>
-    </div>
-    <button id="btnVoiceEnd" type="button" class="voice-finish rounded-full px-4 sm:px-5 text-white text-sm font-medium flex items-center justify-center gap-2">
+  <div id="voiceControlsBar" class="flex items-center justify-center gap-2.5 sm:gap-3.5 shrink-0 w-fit max-w-full mx-auto">
+    <button id="btnVoiceMute" type="button" class="voice-secondary-action milk-pill flex items-center justify-center rounded-full" aria-label="静音麦克风" aria-pressed="false" title="静音">
+      <i data-lucide="mic" class="w-5 h-5" aria-hidden="true"></i>
+    </button>
+    <button id="btnVoiceInterrupt" type="button" class="voice-secondary-action milk-pill rounded-full px-3 sm:px-4 text-sm">
+      打断导演
+    </button>
+    <button id="btnVoiceEnd" type="button" class="voice-finish voice-orb rounded-full px-4 sm:px-5 text-white text-sm font-medium flex items-center justify-center gap-2">
       <i data-lucide="phone-off" class="w-4 h-4" aria-hidden="true"></i>
       <span>生成纪要</span>
     </button>
