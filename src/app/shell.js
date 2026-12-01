@@ -17,9 +17,10 @@ export function mountShell(root) {
     <div class="app-shell relative z-10 flex flex-col overflow-hidden">
 
       <header class="app-header lg:h-16 shrink-0 px-4 lg:px-10 flex items-center justify-between gap-3">
-        <button id="btnBrandHome" class="floating-pill brand-pill flex items-center gap-2.5">
-          <span class="font-serif tracking-[0.26em] text-[15px] text-ink-primary font-normal">DIRECTOR</span>
-          <span class="hidden sm:inline-block text-[11px] text-ink-secondary/80 font-light">小店导演</span>
+        <button id="btnBrandHome" class="floating-pill brand-pill flex items-center gap-2.5" aria-label="DIRECTOR 小店导演，返回首页">
+          <span class="brand-mark" aria-hidden="true"><span class="brand-mark-sun"></span></span>
+          <span class="brand-wordmark font-serif tracking-[0.17em] text-[15px] text-ink-primary font-normal">DIRECTOR</span>
+          <span class="brand-caption hidden sm:inline-block text-[11px] text-ink-secondary/80 font-light">小店导演</span>
         </button>
 
         <!-- 3-Step Core Flow -->
