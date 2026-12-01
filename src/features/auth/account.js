@@ -2,11 +2,11 @@ import { auth } from '../../services/auth-api.js';
 import { state } from '../../app/state.js';
 
 const views = {
-  login: { title: '登录', password: '当前密码', next: ['register', 'verify', 'forgot'] },
-  register: { title: '注册并发送验证码', password: '设置密码', next: ['login', 'verify'] },
-  verify: { title: '验证邮箱', code: true, password: '注册时设置的密码', next: ['login', 'register'] },
-  forgot: { title: '发送重置验证码', next: ['login', 'reset'] },
-  reset: { title: '重置密码', code: true, password: '新密码', next: ['forgot', 'login'] },
+  login: { title: '登录', password: '密码', next: ['register', 'verify', 'forgot'] },
+  register: { title: '注册账号', submit: '发送注册验证码', password: '设置密码', next: ['login', 'verify'] },
+  verify: { title: '验证邮箱', submit: '确认验证', code: true, password: '注册时设置的密码', next: ['login', 'register'] },
+  forgot: { title: '找回密码', submit: '发送重置验证码', next: ['login', 'reset'] },
+  reset: { title: '重置密码', submit: '保存新密码', code: true, password: '新密码', next: ['forgot', 'login'] },
 };
 
 export function initAccount(button, { openCloud, resetCloud }) {
@@ -46,7 +46,7 @@ export function initAccount(button, { openCloud, resetCloud }) {
       </div>
     </section>
     <p data-status class="account-status" role="status"></p>
-    <div data-nav class="account-nav mt-5 flex flex-wrap gap-x-4 gap-y-2"></div>`;
+    <div data-nav class="account-nav mt-5"></div>`;
   dialog.setAttribute('aria-labelledby', 'accountTitle');
   document.body.append(dialog);
 
@@ -69,7 +69,6 @@ export function initAccount(button, { openCloud, resetCloud }) {
     form.elements.code.value = '';
     navigation.replaceChildren();
     navigation.hidden = !config;
-    navigation.classList.toggle('flex', Boolean(config));
     if (!config) {
       find('[data-address]').textContent = state.user.email;
       find('[data-admin]').hidden = !['platform_super_admin', 'platform_operator'].includes(state.user.platform_role);
@@ -86,12 +85,12 @@ export function initAccount(button, { openCloud, resetCloud }) {
     form.elements.password.autocomplete = view === 'login' ? 'current-password' : 'new-password';
     find('[data-code]').hidden = !config.code;
     form.elements.code.disabled = !config.code;
-    submit.textContent = config.title;
+    submit.textContent = config.submit ?? config.title;
     for (const next of config.next) {
       const link = document.createElement('button');
       link.type = 'button';
-      link.className = 'account-link';
-      link.textContent = views[next].title;
+      link.className = 'account-option';
+      link.textContent = next === 'login' ? '返回登录' : views[next].title;
       link.addEventListener('click', () => {
         show(next);
         form.elements.email.focus();
