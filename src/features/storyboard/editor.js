@@ -1,7 +1,7 @@
 import { ASSETS } from '../../data/assets.js';
 import { state } from '../../app/state.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
-import { getTotalDuration, pushVersion, renumberShots } from './model.js';
+import { getTotalDuration, formatTime, getShotRanges, pushVersion, renumberShots } from './model.js';
 import { applyDirectorInstruction } from './director.js';
 import { openConfirmModal } from '../production/production.js';
 import { renderIcons } from '../../shared/icons.js';
@@ -19,20 +19,32 @@ export function renderEditor(flash = false) {
   `).join('');
 
   const list = document.getElementById('editorShotList');
-  list.innerHTML = state.shots.map(item => `
+  list.innerHTML = getShotRanges().map(item => `
     <button type="button" data-pick-shot="${escapeHtml(item.id)}" aria-pressed="${item.id === shot.id}"
-      class="editor-shot-chip shrink-0 rounded-full px-3 py-2 text-xs">
-      ${escapeHtml(item.code)} <span data-shot-duration class="opacity-75">${item.duration}s</span>
+      class="editor-shot-chip flex w-full shrink-0 items-center gap-2.5 rounded-2xl p-2 text-left">
+      <img src="${item.image}" alt="" class="h-12 w-9 shrink-0 rounded-lg object-cover" />
+      <span class="min-w-0 flex-1">
+        <span class="flex flex-wrap items-center justify-between gap-x-1">
+          <span class="text-xs font-medium">${escapeHtml(item.code)}</span>
+          <span data-shot-start class="font-mono text-[10px] text-ink-muted">${formatTime(item.start)}</span>
+        </span>
+        <span data-shot-script class="mt-1 block truncate text-xs text-ink-secondary">${escapeHtml(item.script)}</span>
+        <span data-shot-duration class="mt-0.5 block text-[11px] text-ink-muted">${item.duration}s</span>
+      </span>
     </button>
   `).join('');
   const selected = list.children[activeIdx];
-  const offset = selected.getBoundingClientRect().left - list.getBoundingClientRect().left;
-  list.scrollLeft += offset - (list.clientWidth - selected.offsetWidth) / 2;
+  if (list.clientHeight) {
+    const offset = selected.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    if (offset < 0) list.scrollTop += offset;
+    else if (offset + selected.offsetHeight > list.clientHeight) {
+      list.scrollTop += offset + selected.offsetHeight - list.clientHeight;
+    }
+  }
 
   document.getElementById('editorPreview').innerHTML = `
-    <div class="flex min-w-0 items-center justify-between gap-1 pb-2">
+    <div class="flex min-w-0 items-center justify-between gap-1 pb-2 lg:hidden">
       <button type="button" data-editor-pane="0" class="editor-quiet-button shrink-0 lg:hidden">对话</button>
-      <h2 class="hidden font-serif text-lg lg:block">${escapeHtml(shot.code)} · ${escapeHtml(shot.role)}</h2>
       <select data-editor-shot-select aria-label="当前分镜，选择其他镜头" class="min-w-0 max-w-full truncate bg-transparent text-center text-sm text-ink-primary lg:hidden">
         ${state.shots.map((item, index) => `
           <option value="${escapeHtml(item.id)}" ${item.id === shot.id ? 'selected' : ''}>第 ${index + 1} 镜 / ${state.shots.length}</option>
@@ -48,21 +60,22 @@ export function renderEditor(flash = false) {
   `;
 
   const body = document.getElementById('manualEditorBody');
+  document.getElementById('editorDesktopHeading').replaceChildren();
   body.innerHTML = `
     <div class="space-y-5 ${flash ? 'update-flash rounded-[20px] p-1' : ''}">
-      <div class="flex items-center justify-between border-b border-ink-primary/8 pb-4">
+      <div id="editorShotHeading" class="flex flex-wrap items-center justify-between gap-2 border-b border-ink-primary/8 pb-4">
         <div>
           <div class="text-[11px] text-warm-accent">${escapeHtml(shot.code)} · ${escapeHtml(shot.role)}</div>
           <h2 class="font-serif text-xl text-ink-primary font-normal mt-0.5">手动修改分镜与口播</h2>
         </div>
         <div class="flex items-center gap-1.5">
-          <button id="btnMoveUp" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 flex items-center justify-center text-ink-secondary disabled:opacity-30" ${activeIdx === 0 ? 'disabled' : ''} title="上移">
+          <button id="btnMoveUp" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 flex items-center justify-center text-ink-secondary disabled:opacity-30" ${activeIdx === 0 ? 'disabled' : ''} title="上移分镜" aria-label="上移分镜">
             <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
           </button>
-          <button id="btnMoveDown" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 flex items-center justify-center text-ink-secondary disabled:opacity-30" ${activeIdx === state.shots.length - 1 ? 'disabled' : ''} title="下移">
+          <button id="btnMoveDown" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 flex items-center justify-center text-ink-secondary disabled:opacity-30" ${activeIdx === state.shots.length - 1 ? 'disabled' : ''} title="下移分镜" aria-label="下移分镜">
             <i data-lucide="arrow-down" class="w-3.5 h-3.5"></i>
           </button>
-          <button id="btnDeleteShot" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 flex items-center justify-center text-ink-secondary hover:text-red-500 disabled:opacity-30" ${state.shots.length <= 1 ? 'disabled' : ''} title="删除">
+          <button id="btnDeleteShot" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 flex items-center justify-center text-ink-secondary hover:text-red-500 disabled:opacity-30" ${state.shots.length <= 1 ? 'disabled' : ''} title="删除分镜" aria-label="删除分镜">
             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
           </button>
         </div>
@@ -122,10 +135,13 @@ export function renderEditor(flash = false) {
     </div>
   `;
 
+  placeShotHeading();
+
   document.getElementById('fieldScript').addEventListener('input', e => {
     shot.script = e.target.value;
     document.getElementById('charCount').textContent = `${shot.script.length} 字`;
     document.getElementById('editorPreviewScript').textContent = shot.script;
+    selected.querySelector('[data-shot-script]').textContent = shot.script;
   });
   document.getElementById('fieldShotSize').addEventListener('change', e => { shot.shotSize = e.target.value; });
   document.getElementById('fieldCamera').addEventListener('change', e => {
@@ -135,6 +151,9 @@ export function renderEditor(flash = false) {
   document.getElementById('fieldDuration').addEventListener('input', e => {
     shot.duration = parseInt(e.target.value, 10);
     selected.querySelector('[data-shot-duration]').textContent = `${shot.duration}s`;
+    getShotRanges().forEach((item, index) => {
+      list.children[index].querySelector('[data-shot-start]').textContent = formatTime(item.start);
+    });
     document.getElementById('durReadout').textContent = `${shot.duration} 秒`;
     document.getElementById('editorTotalDur').textContent = `${state.shots.length} 镜 · 共 ${getTotalDuration()}s`;
   });
@@ -188,16 +207,29 @@ function renderCopilot() {
   el.scrollTop = el.scrollHeight;
 }
 
+const mobileEditor = matchMedia('(max-width: 1023px)');
+
+function placeShotHeading() {
+  const heading = document.getElementById('editorShotHeading');
+  if (!heading) return;
+  if (mobileEditor.matches) document.getElementById('manualEditorBody').firstElementChild.prepend(heading);
+  else document.getElementById('editorDesktopHeading').replaceChildren(heading);
+}
+
 function initEditorNavigation() {
   const panes = document.getElementById('editorPanes');
   const preview = document.getElementById('editorPreview');
   const layout = panes.closest('.editor-layout');
-  const mobile = matchMedia('(max-width: 1023px)');
+  const mobile = mobileEditor;
   const actions = document.getElementById('editorActions');
 
   function placeActions() {
     const destination = mobile.matches ? 'editorMobileActions' : 'editorDesktopActions';
     document.getElementById(destination).append(actions);
+    const addButton = document.getElementById('btnAddShot');
+    if (mobile.matches) actions.prepend(addButton);
+    else document.getElementById('editorDesktopAdd').append(addButton);
+    placeShotHeading();
   }
 
   placeActions();

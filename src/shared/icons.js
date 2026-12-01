@@ -1,6 +1,6 @@
-import { createIcons, Activity, ArrowDown, ArrowUp, Download, Layers, Mic, Paperclip, Pause, PhoneOff, Play, Plus, ScanEye, Sparkles, Store, Volume2, VolumeX, X } from 'lucide';
+import { createIcons, Activity, ArrowDown, ArrowUp, Download, Layers, Mic, Paperclip, Pause, PhoneOff, Play, Plus, ScanEye, Sparkles, Store, Trash2, Volume2, VolumeX, X } from 'lucide';
 
-const icons = { Activity, ArrowDown, ArrowUp, Download, Layers, Mic, Paperclip, Pause, PhoneOff, Play, Plus, ScanEye, Sparkles, Store, Volume2, VolumeX, X };
+const icons = { Activity, ArrowDown, ArrowUp, Download, Layers, Mic, Paperclip, Pause, PhoneOff, Play, Plus, ScanEye, Sparkles, Store, Trash2, Volume2, VolumeX, X };
 
 export function renderIcons() {
   createIcons({ icons });

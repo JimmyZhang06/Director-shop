@@ -1,16 +1,22 @@
 <main id="stage-editor" class="hidden flex-1 min-h-0 overflow-hidden px-3 sm:px-8 lg:pr-20 pt-2">
-  <div class="editor-layout max-w-6xl mx-auto w-full min-h-0 flex flex-col gap-3">
-    <header class="editor-toolbar hidden shrink-0 gap-2 lg:grid">
-      <div id="editorShotList" class="flex min-w-0 overflow-x-auto gap-1.5 p-1" aria-label="选择分镜"></div>
-      <div id="editorDesktopActions" class="flex flex-wrap items-center justify-between gap-2">
-        <span id="editorTotalDur" class="text-xs text-ink-secondary"></span>
+  <div class="editor-layout max-w-[96rem] mx-auto w-full min-h-0 flex flex-col gap-3">
+    <aside class="editor-sidebar milk-card hidden min-w-0 flex-col overflow-hidden rounded-[24px] lg:flex" aria-labelledby="editorShotListTitle">
+      <header class="flex items-center justify-between gap-2 border-b border-ink-primary/10 p-3 xl:p-4">
+        <div>
+          <h2 id="editorShotListTitle" class="text-sm font-medium">分镜列表</h2>
+          <p id="editorTotalDur" class="mt-1 text-xs text-ink-secondary"></p>
+        </div>
+        <div id="editorDesktopAdd"></div>
+      </header>
+      <div id="editorShotList" class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2" aria-label="选择分镜"></div>
+      <div id="editorDesktopActions" class="border-t border-ink-primary/10 p-3">
         <div id="editorActions" class="flex flex-wrap items-center gap-2">
-          <button id="btnAddShot" type="button" class="floating-pill px-3 py-2 text-xs">加一镜</button>
+          <button id="btnAddShot" type="button" class="floating-pill shrink-0 whitespace-nowrap px-2.5 py-2 text-xs">加一镜</button>
           <select id="versionSelect" aria-label="分镜版本" class="max-w-32 bg-white/80 border border-ink-primary/10 rounded-full px-2 py-1 text-xs"></select>
           <button id="btnEditorProceed" type="button" class="voice-orb rounded-full px-3 py-2 text-white text-xs">确认脚本</button>
         </div>
       </div>
-    </header>
+    </aside>
 
     <div id="editorPanes" class="editor-panes flex-1 min-h-0">
       <section class="editor-pane editor-chat min-w-0 flex flex-col" aria-label="导演对话">
@@ -38,6 +44,8 @@
       </div>
 
       </section>
+      <div class="editor-editing">
+        <div id="editorDesktopHeading" class="hidden lg:block"></div>
       <section id="editorPreview" class="editor-pane editor-preview min-w-0" aria-label="分镜预览"></section>
       <section class="editor-pane editor-parameters min-w-0 overflow-y-auto" aria-label="调整参数">
         <div class="flex justify-end lg:hidden">
@@ -49,6 +57,7 @@
           <div id="editorMobileActions" class="pt-2"></div>
         </details>
       </section>
+      </div>
     </div>
   </div>
 </main>

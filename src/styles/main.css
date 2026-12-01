@@ -576,16 +576,78 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 @media (min-width: 1024px) {
-  .editor-panes {
+  .editor-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-columns: clamp(10rem, 16vw, 17rem) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
-    gap: 1.25rem;
+    gap: clamp(0.75rem, 1.2vw, 1.25rem);
     padding-bottom: 1rem;
   }
 
+  .editor-panes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(13rem, 29%);
+    grid-template-rows: minmax(0, 1fr);
+    gap: inherit;
+  }
+
+  .editor-editing {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 1rem;
+    min-width: 0;
+    padding: clamp(0.875rem, 1.5vw, 1.5rem);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.68);
+    box-shadow: 0 18px 36px -24px rgba(30, 38, 52, 0.22);
+  }
+
+  #editorDesktopHeading {
+    grid-column: 1 / -1;
+  }
+
   .editor-chat {
-    order: 3;
+    order: 1;
+  }
+
+  #copilotStream {
+    padding-top: 0;
+  }
+
+  .editor-preview-frame {
+    flex: 0 1 auto;
+    aspect-ratio: 3 / 4;
+    border: 2px solid white;
+  }
+
+  .editor-preview-frame img {
+    object-fit: cover;
+  }
+
+  .editor-parameters {
+    padding: 0 0.125rem 0.25rem 0;
+  }
+
+  .editor-shot-chip {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .editor-shot-chip:hover,
+  .editor-shot-chip[aria-pressed="true"] {
+    background: white;
+    color: #1e2227;
+    border-color: rgba(30, 34, 39, 0.18);
+  }
+
+  #manualEditorBody :is(select, input[type="text"]) {
+    height: 2.5rem;
+  }
+
+  #fieldDuration {
+    margin-top: 1.125rem;
   }
 }
 
@@ -601,6 +663,10 @@ input[type="range"]::-webkit-slider-thumb {
     overscroll-behavior-x: contain;
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
+  }
+
+  .editor-editing {
+    display: contents;
   }
 
   .editor-pane {
