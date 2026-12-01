@@ -481,9 +481,6 @@ input[type="range"]::-webkit-slider-thumb {
 
   #stage-chat .chat-scroll {
     min-height: 0;
-    --chat-edge-fade: linear-gradient(to bottom, #000 calc(100% - 1.125rem), transparent);
-    -webkit-mask-image: var(--chat-edge-fade);
-    mask-image: var(--chat-edge-fade);
   }
 
   #stage-production {
@@ -556,6 +553,21 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 @media (max-width: 1023px) {
+  .app-shell {
+    --bottom-content-fade: linear-gradient(to bottom, #000 calc(100% - 1.125rem), transparent);
+  }
+
+  :is(.chat-scroll, .tool-page, #stage-production, #copilotStream, .editor-parameters) {
+    -webkit-mask-image: var(--bottom-content-fade);
+    mask-image: var(--bottom-content-fade);
+  }
+
+  #stage-production,
+  .editor-parameters,
+  #copilotStream {
+    padding-bottom: 1.5rem;
+  }
+
   .app-shell {
     height: var(--mobile-height, 100dvh);
   }
@@ -729,5 +741,38 @@ input[type="range"]::-webkit-slider-thumb {
   .editor-preview {
     touch-action: pan-x;
     user-select: none;
+  }
+}
+
+
+.production-screen {
+  background: linear-gradient(155deg, rgba(249, 252, 255, 0.82), rgba(255, 248, 238, 0.64));
+}
+
+.production-monitor-shade {
+  background: linear-gradient(to bottom, rgba(7, 12, 18, 0.23), transparent 25%, transparent 48%, rgba(7, 12, 18, 0.84));
+}
+
+.production-subtitle {
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92);
+}
+
+.production-preview .ruler-deck {
+  background: rgba(255, 255, 255, 0.46);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.production-preview .gear-housing:not(.is-scrubbing) {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+@media (max-width: 479px) {
+  .production-heading {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .production-heading > :first-child {
+    flex: 1 0 100%;
   }
 }
