@@ -1075,3 +1075,31 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .account-status:empty { display: none; }
+
+.account-nav[data-nav]:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-option {
+  flex: 1 0 auto;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 1px solid #6b84a32b;
+  border-radius: 12px;
+  background: #ffffff80;
+  color: #354e72;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.account-option:hover {
+  border-color: #6b84a366;
+  background: #fff;
+}
+
+.account-option:focus-visible {
+  outline: 2px solid #6687b7;
+  outline-offset: 2px;
+}
