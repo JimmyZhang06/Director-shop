@@ -4,7 +4,10 @@ import { applyDirectorInstruction } from '../storyboard/director.js';
 import { renderEditor } from '../storyboard/editor.js';
 import { renderIcons } from '../../shared/icons.js';
 
+let replyTimer;
+
 function openVoice() {
+  clearTimeout(replyTimer);
   state.voice.open = true;
   state.voice.status = 'listening';
   state.voice.muted = false;
@@ -17,13 +20,19 @@ function openVoice() {
   renderIcons();
 }
 function closeVoice() {
+  clearTimeout(replyTimer);
   state.voice.open = false;
   document.getElementById('voiceOverlay').classList.add('hidden');
 }
 function updateVoiceText(txt) {
   const labels = { listening: '聆听中...', thinking: '导演思考中...', speaking: '导演回复中...', interrupted: '已打断，请继续说', muted: '已静音', ended: '纪要已整理' };
-  document.getElementById('voiceOverlay').dataset.voiceStatus = state.voice.status;
+  const overlay = document.getElementById('voiceOverlay');
+  overlay.dataset.voiceStatus = state.voice.status;
+  overlay.toggleAttribute('data-voice-muted', state.voice.muted);
   document.getElementById('voiceStateBadge').textContent = labels[state.voice.status] || '聆听中';
+  const mute = document.getElementById('btnVoiceMute');
+  mute.setAttribute('aria-pressed', String(state.voice.muted));
+  mute.title = state.voice.muted ? '取消静音' : '静音';
   if (txt) document.getElementById('voiceLiveText').textContent = txt;
 }
 export function initVoice(renderAll) {
@@ -35,7 +44,8 @@ export function initVoice(renderAll) {
       const spoken = btn.dataset.voiceSim;
       state.voice.status = 'thinking';
       updateVoiceText(`你刚才说：“${spoken}”`);
-      setTimeout(() => {
+      clearTimeout(replyTimer);
+      replyTimer = setTimeout(() => {
         if (!state.voice.open || state.voice.status !== 'thinking') return;
         state.voice.status = 'speaking';
         state.voice.pendingChanges.push(spoken);
@@ -44,15 +54,18 @@ export function initVoice(renderAll) {
     });
   });
   document.getElementById('btnVoiceMute').addEventListener('click', () => {
+    clearTimeout(replyTimer);
     state.voice.muted = !state.voice.muted;
     state.voice.status = state.voice.muted ? 'muted' : 'listening';
     updateVoiceText(state.voice.muted ? '已静音。' : '继续听你说...');
   });
   document.getElementById('btnVoiceInterrupt').addEventListener('click', () => {
+    clearTimeout(replyTimer);
     state.voice.status = 'interrupted';
     updateVoiceText('好，我停下来听你说。');
   });
   document.getElementById('btnVoiceEnd').addEventListener('click', () => {
+    clearTimeout(replyTimer);
     state.voice.status = 'ended';
     updateVoiceText();
     document.getElementById('voiceActiveStage').classList.add('hidden');

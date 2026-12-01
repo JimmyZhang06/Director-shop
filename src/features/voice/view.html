@@ -2,7 +2,7 @@
   <div class="flex items-center justify-between max-w-3xl w-full mx-auto">
     <div class="flex items-center gap-3">
       <span class="font-serif tracking-[0.26em] text-sm text-ink-primary">DIRECTOR</span>
-      <span id="voiceStateBadge" class="text-[11px] px-3 py-1 rounded-full milk-pill text-ink-secondary">聆听中...</span>
+      <span id="voiceStateBadge" role="status" class="text-[11px] px-3 py-1 rounded-full milk-pill text-ink-secondary">聆听中...</span>
     </div>
     <button id="btnCloseVoiceX" class="w-9 h-9 rounded-full milk-pill flex items-center justify-center text-ink-primary hover:bg-white transition-colors" title="关闭语音">
       <i data-lucide="x" class="w-4 h-4"></i>
@@ -11,7 +11,7 @@
 
   <div class="flex-1 flex flex-col items-center justify-center max-w-xl w-full mx-auto text-center my-6">
     <div id="voiceActiveStage" class="w-full flex flex-col items-center">
-      <div class="voice-glow mb-6" aria-hidden="true"></div>
+      <div class="voice-glow mb-6" aria-hidden="true"><div class="voice-glow-core"></div></div>
       <p id="voiceLiveText" class="font-serif text-xl sm:text-2xl text-ink-primary leading-relaxed min-h-[3.5rem] px-3 font-normal">
         “我在听。直接说说你今天想为小店拍什么，或者哪一镜想怎么改。”
       </p>
@@ -39,16 +39,18 @@
     </div>
   </div>
 
-  <div id="voiceControlsBar" class="flex items-center justify-center gap-2 sm:gap-3.5 shrink-0 max-w-md w-full mx-auto">
-    <button id="btnVoiceMute" class="w-12 h-12 rounded-full milk-pill hover:bg-white text-ink-primary flex items-center justify-center transition-colors" title="静音">
-      <i data-lucide="mic" class="w-5 h-5"></i>
-    </button>
-    <button id="btnVoiceInterrupt" class="px-5 h-12 rounded-full milk-pill hover:bg-white text-xs text-ink-primary transition-colors">
-      打断导演
-    </button>
-    <button id="btnVoiceEnd" class="px-6 h-12 rounded-full voice-orb text-white text-xs font-medium flex items-center gap-2">
-      <i data-lucide="phone-off" class="w-4 h-4"></i>
-      <span>聊完了，生成纪要</span>
+  <div id="voiceControlsBar" class="voice-controls flex items-center justify-center gap-2 shrink-0 w-fit max-w-full mx-auto">
+    <div class="voice-secondary-controls flex items-center rounded-full">
+      <button id="btnVoiceMute" type="button" class="voice-secondary-action flex items-center justify-center rounded-full" aria-label="静音麦克风" aria-pressed="false" title="静音">
+        <i data-lucide="mic" class="w-5 h-5" aria-hidden="true"></i>
+      </button>
+      <button id="btnVoiceInterrupt" type="button" class="voice-secondary-action voice-interrupt rounded-full px-3 text-sm">
+        打断
+      </button>
+    </div>
+    <button id="btnVoiceEnd" type="button" class="voice-finish rounded-full px-4 sm:px-5 text-white text-sm font-medium flex items-center justify-center gap-2">
+      <i data-lucide="phone-off" class="w-4 h-4" aria-hidden="true"></i>
+      <span>生成纪要</span>
     </button>
   </div>
 </div>
