@@ -250,7 +250,9 @@ function initEditorNavigation() {
 
   function stepShot(direction) {
     const index = state.shots.findIndex(shot => shot.id === state.activeShotId);
-    selectShot(state.shots[index + direction]?.id);
+    const count = state.shots.length;
+    if (count < 2) return;
+    selectShot(state.shots[(index + direction + count) % count].id);
   }
 
   layout.addEventListener('click', event => {
@@ -284,19 +286,40 @@ function initEditorNavigation() {
   }
 
   let gesture;
-  preview.addEventListener('pointerdown', event => {
-    if (!mobile.matches || event.pointerType !== 'touch' || !event.isPrimary || event.target.closest('button, select')) return;
-    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    preview.setPointerCapture(event.pointerId);
-  });
-  preview.addEventListener('pointercancel', () => { gesture = null; });
-  preview.addEventListener('pointerup', event => {
-    if (!gesture || event.pointerId !== gesture.id) return;
-    const dx = event.clientX - gesture.x;
-    const dy = event.clientY - gesture.y;
+  preview.addEventListener('touchstart', event => {
     gesture = null;
-    if (Math.abs(dy) >= 42 && Math.abs(dy) > Math.abs(dx) * 1.3) stepShot(dy < 0 ? 1 : -1);
-  });
+    if (!mobile.matches || event.touches.length !== 1 || event.target.closest('button, select')) return;
+    const touch = event.touches[0];
+    gesture = { id: touch.identifier, x: touch.clientX, y: touch.clientY, axis: null };
+  }, { passive: true });
+
+  preview.addEventListener('touchmove', event => {
+    if (!gesture) return;
+    if (event.touches.length !== 1) {
+      gesture = null;
+      return;
+    }
+    const touch = event.touches[0];
+    const dx = Math.abs(touch.clientX - gesture.x);
+    const dy = Math.abs(touch.clientY - gesture.y);
+    if (!gesture.axis && Math.max(dx, dy) >= 10) {
+      if (dy > dx * 1.2) gesture.axis = 'vertical';
+      else if (dx > dy * 1.2) gesture.axis = 'horizontal';
+    }
+    if (gesture.axis === 'vertical' && event.cancelable) event.preventDefault();
+  }, { passive: false });
+
+  preview.addEventListener('touchcancel', () => { gesture = null; });
+  preview.addEventListener('touchend', event => {
+    if (!gesture) return;
+    const start = gesture;
+    gesture = null;
+    const touch = Array.from(event.changedTouches).find(item => item.identifier === start.id);
+    if (!touch || start.axis === 'horizontal') return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dy) >= 36 && Math.abs(dy) > Math.abs(dx) * 1.2) stepShot(dy < 0 ? 1 : -1);
+  }, { passive: true });
 }
 
 export function initEditor(renderAll) {

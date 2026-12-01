@@ -739,7 +739,7 @@ input[type="range"]::-webkit-slider-thumb {
   }
 
   .editor-preview {
-    touch-action: pan-x;
+    touch-action: pan-x pinch-zoom;
     user-select: none;
   }
 }
