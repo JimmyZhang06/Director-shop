@@ -495,21 +495,6 @@ input[type="range"]::-webkit-slider-thumb {
     padding: 0.5rem 0.625rem;
   }
 
-  .app-header::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: calc(-1 * env(safe-area-inset-top)) 0 -1.5rem;
-    pointer-events: none;
-    background: linear-gradient(
-      to bottom,
-      color-mix(in srgb, var(--sky-status-color) 76%, transparent) 0%,
-      color-mix(in srgb, var(--sky-status-color) 39%, transparent) 38%,
-      color-mix(in srgb, var(--sky-status-color) 14%, transparent) 68%,
-      transparent 100%
-    );
-  }
-
   .app-header :is(#btnMobileTools, .stage-nav, #btnAccount) {
     height: var(--mobile-nav-height);
   }
@@ -821,25 +806,54 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
-.stage-nav.floating-pill,
-.app-header .brand-pill {
-  background: linear-gradient(to bottom, rgba(250, 253, 255, 0.78), rgba(244, 250, 255, 0.24));
-  border-bottom-color: rgba(255, 255, 255, 0.35);
+.app-header,
+.admin-header {
+  --nav-text-edge: calc(50% + 0.5rem);
+  position: relative;
+}
+
+.app-header::before,
+.admin-header::before {
+  content: "";
+  position: absolute;
+  inset: calc(0px - env(safe-area-inset-top)) 0 0;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--sky-status-color) 65%, transparent),
+    color-mix(in srgb, var(--sky-status-color) 24%, transparent) calc(var(--nav-text-edge) * 0.55),
+    transparent var(--nav-text-edge)
+  );
+}
+
+.app-header::before {
+  z-index: -1;
+}
+
+.admin-header {
+  --sky-status-color: #526782;
+  isolation: isolate;
+}
+
+.admin-header::before {
+  z-index: -1;
+  opacity: 0.32;
+}
+
+.app-header .floating-pill {
+  background: linear-gradient(
+    to bottom,
+    rgba(250, 253, 255, 0.84),
+    rgba(246, 251, 255, 0.44) 38%,
+    transparent var(--nav-text-edge)
+  );
+  border-bottom-color: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 7px 21px -14px rgba(35, 56, 91, 0.32);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 @media (max-width: 1023px) {
-  .app-header :is(#btnMobileTools, .stage-nav, #btnAccount) {
-    background: linear-gradient(
-      to bottom,
-      rgba(250, 253, 255, 0.81),
-      rgba(246, 251, 255, 0.61) 42%,
-      rgba(244, 250, 255, 0.32) 78%,
-      rgba(244, 250, 255, 0.2)
-    );
-    border-bottom-color: rgba(255, 255, 255, 0.42);
-    box-shadow: 0 7px 21px -14px rgba(35, 56, 91, 0.32);
-  }
-
   .tool-page {
     --tool-fade: linear-gradient(to bottom, transparent, #000 1.125rem, #000 calc(100% - 1.125rem), transparent);
     -webkit-mask-image: var(--tool-fade);
