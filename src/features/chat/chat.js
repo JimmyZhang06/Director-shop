@@ -2,6 +2,7 @@ import { state } from '../../app/state.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
 import { getTotalDuration } from '../storyboard/model.js';
 import { applyDirectorInstruction } from '../storyboard/director.js';
+import { sendCloudChat } from '../projects/cloud.js';
 import { openConfirmModal } from '../production/production.js';
 
 export function renderChat(renderAll) {
@@ -128,10 +129,28 @@ export function initChat(renderAll) {
     sendBtn.classList.toggle('flex', hasText);
   }
 
-  function sendChat() {
+  async function sendChat() {
     const input = document.getElementById('chatInput');
     const text = input.value.trim();
-    if (!text) return;
+    if (!text || state.cloudProject?.busy) return;
+    if (state.cloudProject) {
+      input.disabled = true;
+      const send = document.getElementById('btnSendChat');
+      send.disabled = true;
+      try {
+        await sendCloudChat(text);
+        input.value = '';
+        renderAll();
+        const scroller = document.getElementById('chatScroll');
+        scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+      } catch (error) {
+        showToast(error.message);
+      } finally {
+        input.disabled = send.disabled = false;
+        syncComposerActionBtn();
+      }
+      return;
+    }
     input.value = '';
     syncComposerActionBtn();
     state.messages.push({ id: 'u-' + Date.now(), role: 'user', text });

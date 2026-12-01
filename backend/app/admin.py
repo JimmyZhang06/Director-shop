@@ -1,0 +1,255 @@
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, SecretStr, StringConstraints
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+
+from . import config, mail, providers
+from .models import AIAccessPolicy, AIModel, AIRoute, AuditLog, Provider, User
+from .security import CurrentUser, Db, limit
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+Capability = Literal["llm.chat", "speech.stt", "speech.tts", "image.generate", "video.generate"]
+Role = Literal["workspace_owner", "workspace_admin", "creator", "editor", "viewer"]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Kind = Literal["mock", "openai_compatible"]
+
+
+def admin_reader(user: CurrentUser):
+    if user.platform_role not in {"platform_super_admin", "platform_operator"}:
+        raise HTTPException(403, "没有管理后台权限")
+    return user
+
+
+def admin_writer(user: CurrentUser):
+    if user.platform_role != "platform_super_admin":
+        raise HTTPException(403, "需要平台管理员权限")
+    return user
+
+
+Reader = Annotated[User, Depends(admin_reader)]
+Writer = Annotated[User, Depends(admin_writer)]
+
+
+class ProviderInput(BaseModel):
+    name: Name
+    kind: Kind
+    base_url: str | None = Field(default=None, max_length=512)
+    api_key: SecretStr | None = Field(default=None, min_length=1, max_length=4096)
+    timeout_seconds: int = Field(default=15, ge=1, le=30)
+    enabled: bool = True
+
+
+class ModelInput(BaseModel):
+    provider_id: UUID
+    label: Name
+    model_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+    capability: Capability
+    parameters: dict[str, str | int | float | bool | None] = Field(default_factory=dict, max_length=30)
+    enabled: bool = True
+
+
+class RouteInput(BaseModel):
+    primary_model_id: UUID
+    fallback_model_id: UUID | None = None
+
+
+class PolicyInput(BaseModel):
+    daily_limit: int = Field(ge=0, le=100000)
+
+
+def provider_view(provider):
+    return {
+        "id": provider.id, "name": provider.name, "kind": provider.kind,
+        "base_url": provider.base_url, "timeout_seconds": provider.timeout_seconds,
+        "enabled": provider.enabled, "key_mask": "••••••••" if provider.encrypted_key else None,
+    }
+
+
+def model_view(model):
+    return {"id": model.id, **ModelInput.model_validate(model, from_attributes=True).model_dump()}
+
+
+def save(db, request, user, action, target):
+    db.add(AuditLog(actor_id=user.id, action=action, target=str(target), request_id=request.state.request_id))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "配置与现有记录冲突") from None
+
+
+@router.get("/me")
+def admin_me(user: Reader):
+    return {"role": user.platform_role}
+
+
+@router.get("/providers")
+def list_providers(user: Reader, db: Db):
+    return [provider_view(item) for item in db.scalars(select(Provider).order_by(Provider.name))]
+
+
+def update_provider(data, provider):
+    key = data.api_key.get_secret_value() if data.api_key else None
+    if data.kind == "mock":
+        if data.base_url or key:
+            raise HTTPException(422, "模拟服务商无需连接地址和密钥")
+        base_url = None
+    else:
+        if not data.base_url or not (key or provider.encrypted_key):
+            raise HTTPException(422, "请提供服务商地址和 API Key")
+        base_url = providers.permitted_url(data.base_url)
+        if provider.base_url and provider.base_url != base_url and not key:
+            raise HTTPException(422, "变更服务商地址时需重新输入 API Key")
+        if key is not None:
+            if not key.isascii() or not key.isprintable() or key != key.strip():
+                raise HTTPException(422, "API Key 格式无效")
+            provider.encrypted_key = providers.encrypt(key)
+    provider.name = data.name
+    provider.base_url = base_url
+    provider.timeout_seconds = data.timeout_seconds
+    provider.enabled = data.enabled
+
+
+@router.post("/providers", status_code=201)
+def create_provider(data: ProviderInput, request: Request, user: Writer, db: Db):
+    provider = Provider(id=uuid4(), kind=data.kind)
+    update_provider(data, provider)
+    db.add(provider)
+    save(db, request, user, "provider.create", provider.id)
+    return provider_view(provider)
+
+
+@router.put("/providers/{provider_id}")
+def edit_provider(provider_id: UUID, data: ProviderInput, request: Request, user: Writer, db: Db):
+    provider = db.get(Provider, provider_id, with_for_update=True)
+    if not provider:
+        raise HTTPException(404, "服务商不存在")
+    if provider.kind != data.kind:
+        raise HTTPException(422, "现有服务商的适配器类型固定")
+    update_provider(data, provider)
+    save(db, request, user, "provider.update", provider.id)
+    return provider_view(provider)
+
+
+@router.post("/providers/{provider_id}/test")
+def test_provider(provider_id: UUID, request: Request, user: Writer, db: Db):
+    limit("provider-test", str(user.id), 20, 60)
+    provider = db.get(Provider, provider_id)
+    if not provider:
+        raise HTTPException(404, "服务商不存在")
+    if not provider.enabled:
+        raise HTTPException(409, "服务商已停用")
+    ok = providers.ADAPTERS[provider.kind].check(provider)
+    save(db, request, user, "provider.test.ok" if ok else "provider.test.failed", provider.id)
+    return {"ok": ok, "mock": provider.kind == "mock"}
+
+
+@router.get("/models")
+def list_models(user: Reader, db: Db):
+    return [model_view(item) for item in db.scalars(select(AIModel).order_by(AIModel.label))]
+
+
+def validate_model(db, data):
+    provider = db.get(Provider, data.provider_id)
+    if not provider:
+        raise HTTPException(404, "服务商不存在")
+    if provider.kind == "openai_compatible" and data.capability == "video.generate":
+        raise HTTPException(422, "此适配器尚未支持视频生成")
+    if set(data.parameters) - {"temperature", "max_tokens", "voice", "speed", "size"}:
+        raise HTTPException(422, "模型参数包含不支持的字段")
+
+
+@router.post("/models", status_code=201)
+def create_model(data: ModelInput, request: Request, user: Writer, db: Db):
+    validate_model(db, data)
+    model = AIModel(id=uuid4(), **data.model_dump())
+    db.add(model)
+    save(db, request, user, "model.create", model.id)
+    return model_view(model)
+
+
+@router.put("/models/{model_id}")
+def edit_model(model_id: UUID, data: ModelInput, request: Request, user: Writer, db: Db):
+    model = db.get(AIModel, model_id, with_for_update=True)
+    if not model:
+        raise HTTPException(404, "模型不存在")
+    if model.capability != data.capability:
+        raise HTTPException(422, "现有模型的能力类型固定")
+    validate_model(db, data)
+    for name, value in data.model_dump().items():
+        setattr(model, name, value)
+    save(db, request, user, "model.update", model.id)
+    return model_view(model)
+
+
+@router.get("/routes")
+def list_routes(user: Reader, db: Db):
+    return [{"capability": item.capability, **RouteInput.model_validate(item, from_attributes=True).model_dump()}
+            for item in db.scalars(select(AIRoute).order_by(AIRoute.capability))]
+
+
+@router.put("/routes/{capability}")
+def set_route(capability: Capability, data: RouteInput, request: Request, user: Writer, db: Db):
+    if data.primary_model_id == data.fallback_model_id:
+        raise HTTPException(422, "主模型与备用模型必须不同")
+    for model_id in (data.primary_model_id, data.fallback_model_id):
+        if model_id is not None:
+            model = db.get(AIModel, model_id)
+            if not model or model.capability != capability:
+                raise HTTPException(422, "模型与路由能力不匹配")
+    values = data.model_dump()
+    db.execute(insert(AIRoute).values(capability=capability, **values)
+               .on_conflict_do_update(index_elements=[AIRoute.capability], set_=values))
+    save(db, request, user, "route.update", capability)
+    return {"capability": capability, **values}
+
+
+@router.get("/routes/{capability}/available")
+def available_route(capability: Capability, user: Reader, db: Db):
+    return [{"model_id": model.id, "mock": provider.kind == "mock"}
+            for model, provider in providers.route_models(db, capability)]
+
+
+@router.get("/policies")
+def list_policies(user: Reader, db: Db):
+    return [{"capability": item.capability, "role": item.role, "daily_limit": item.daily_limit}
+            for item in db.scalars(select(AIAccessPolicy).order_by(AIAccessPolicy.capability, AIAccessPolicy.role))]
+
+
+@router.put("/policies/{capability}/{role}")
+def set_policy(capability: Capability, role: Role, data: PolicyInput, request: Request, user: Writer, db: Db):
+    values = data.model_dump()
+    db.execute(insert(AIAccessPolicy).values(capability=capability, role=role, **values)
+               .on_conflict_do_update(index_elements=[AIAccessPolicy.capability, AIAccessPolicy.role], set_=values))
+    save(db, request, user, "policy.update", f"{capability}:{role}")
+    return {"capability": capability, "role": role, **values}
+
+
+@router.get("/audit")
+def list_audit(user: Reader, db: Db):
+    return [{"id": item.id, "actor_id": item.actor_id, "action": item.action, "target": item.target,
+             "request_id": item.request_id, "created_at": item.created_at}
+            for item in db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id).limit(100))]
+
+
+@router.get("/email")
+def email_config(user: Writer):
+    return {"host": config.SMTP_HOST, "port": config.SMTP_PORT, "sender": config.EMAIL_FROM,
+            "starttls": config.SMTP_STARTTLS}
+
+
+@router.post("/email/test")
+def test_email(request: Request, user: Writer, db: Db):
+    limit("admin-email-test", str(user.id), 5, 3600)
+    try:
+        mail.send_test(user.email)
+    except OSError:
+        ok = False
+    else:
+        ok = True
+    save(db, request, user, "email.test.ok" if ok else "email.test.failed", user.id)
+    return {"ok": ok}

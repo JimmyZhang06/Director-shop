@@ -29,11 +29,13 @@ export function mountShell(root) {
           <button data-stage="production" class="stage-btn px-4 py-1.5 rounded-full text-xs transition-all">3 看成片</button>
         </nav>
 
-        <!-- Minimal Budget Status Pill -->
-        <button data-bubble="profile" class="bubble-trigger hidden sm:inline-flex items-center gap-2 px-3.5 py-1.5 floating-pill text-[11px] font-mono text-ink-secondary hover:text-ink-primary transition-colors" title="查看预算与小店档案">
-          <span class="w-1.5 h-1.5 rounded-full bg-warm-sage"></span>
-          <span id="topBudgetText">¥0 / ¥100</span>
-        </button>
+        <div class="flex shrink-0 items-center gap-2">
+          <button data-bubble="profile" class="bubble-trigger hidden sm:inline-flex items-center gap-2 px-3.5 py-1.5 floating-pill text-[11px] font-mono text-ink-secondary hover:text-ink-primary transition-colors" title="查看预算与小店档案">
+            <span class="w-1.5 h-1.5 rounded-full bg-warm-sage"></span>
+            <span id="topBudgetText">¥0 / ¥100</span>
+          </button>
+          <button id="btnAccount" type="button" class="floating-pill shrink-0 px-3 py-1.5 text-[11px] text-ink-primary">登录</button>
+        </div>
       </header>
       ${chat}
       ${storyboard}
