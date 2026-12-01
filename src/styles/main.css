@@ -446,9 +446,17 @@ input[type="range"]::-webkit-slider-thumb {
     display: none;
   }
 
+  #stage-chat {
+    overflow: visible;
+  }
+
   .chat-scroll {
-    padding-bottom: 1rem;
-    scroll-padding-bottom: 1rem;
+    --chat-fade: 1.75rem;
+    --chat-scroll-mask: linear-gradient(to bottom, #000 calc(100% - var(--chat-fade)), transparent);
+    -webkit-mask-image: var(--chat-scroll-mask);
+    mask-image: var(--chat-scroll-mask);
+    padding-bottom: var(--chat-fade);
+    scroll-padding-bottom: var(--chat-fade);
   }
 
   .chat-composer {
