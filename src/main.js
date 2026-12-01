@@ -9,8 +9,10 @@ import { initVoice } from './features/voice/voice.js';
 
 import './styles/main.css';
 import { mountShell } from './app/shell.js';
+import { initMobileKeyboard } from './app/mobile-keyboard.js';
 
 mountShell(document.getElementById('app'));
+initMobileKeyboard(document.querySelector('.app-shell'));
 
 const d = new Date();
 document.getElementById('heroDateText').textContent = d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', weekday: 'short' });

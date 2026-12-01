@@ -406,15 +406,20 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 @media (max-width: 1023px) {
+  html, body {
+    overscroll-behavior-y: none;
+  }
+
   .app-header {
     min-height: 3.5rem;
     padding-block: 0.5rem;
   }
 
   .tool-dock {
-    position: absolute;
-    inset: auto auto max(0.75rem, env(safe-area-inset-bottom)) 50%;
-    transform: translateX(-50%);
+    position: relative;
+    inset: auto;
+    transform: none;
+    margin: 0.375rem auto max(0.5rem, env(safe-area-inset-bottom));
     flex: none;
     flex-direction: row;
     align-items: center;
@@ -441,23 +446,48 @@ input[type="range"]::-webkit-slider-thumb {
     display: none;
   }
 
-  #stage-chat {
-    --composer-offset: calc(0.65rem + var(--dock-clearance));
+  .chat-scroll {
+    padding-bottom: 1rem;
+    scroll-padding-bottom: 1rem;
+  }
+
+  .chat-composer {
+    position: relative;
+    inset: auto;
+    flex: none;
+    padding-block: 0.375rem;
+  }
+
+  #stage-production {
+    flex-direction: column;
+  }
+
+  #stage-production > div {
+    flex: none;
+  }
+
+  #stage-production aside > :first-child {
+    flex: none;
+  }
+
+  #prodShotList {
+    overflow: visible;
   }
 
   .production-preview {
     flex: none;
     align-items: stretch;
+    height: clamp(12.5rem, 69vw, 22rem);
     gap: clamp(0.375rem, 2vw, 1.25rem);
   }
 
   .production-monitor {
-    height: auto;
-    width: clamp(7rem, 39vw, 14rem);
+    width: auto;
+    height: 100%;
   }
 
   .production-preview .ruler-deck {
-    height: auto;
+    height: 100%;
   }
 
   .production-preview #gearScrubber {
@@ -517,7 +547,7 @@ input[type="range"]::-webkit-slider-thumb {
 
 @media (max-width: 1023px) {
   .app-shell {
-    --dock-clearance: calc(3.5rem + max(0.75rem, env(safe-area-inset-bottom)));
+    height: var(--mobile-height, 100dvh);
   }
 
   .tool-dock {
@@ -527,16 +557,10 @@ input[type="range"]::-webkit-slider-thumb {
     backdrop-filter: none;
   }
 
-  #chatScroll,
-  #stage-production,
-  .tool-page {
-    mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - var(--dock-clearance) - 1.25rem), transparent);
+  .app-shell[data-keyboard] .tool-dock {
+    display: none;
   }
 
-  #stage-editor,
-  #stage-production {
-    padding-bottom: calc(1.25rem + var(--dock-clearance));
-  }
 }
 
 .editor-shot-chip {

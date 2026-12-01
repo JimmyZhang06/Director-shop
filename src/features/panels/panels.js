@@ -19,7 +19,7 @@ const toolTitles = {
 
 function syncToolPage(renderAll, stopPlayback) {
   const key = location.hash.match(/^#\/tools\/([a-z]+)$/)?.[1];
-  state.activeBubble = Object.hasOwn(toolTitles, key) ? key : null;
+  state.activeBubble = Object.prototype.hasOwnProperty.call(toolTitles, key) ? key : null;
   const page = document.getElementById('toolPage');
   page.hidden = !state.activeBubble;
   if (perfChartInstance) {
@@ -303,7 +303,7 @@ function renderToolPage(renderAll) {
             if (!points.length) return;
             const seconds = points[0].index * 3;
             const ranges = getShotRanges();
-            const shot = ranges.find(item => seconds < item.end) ?? ranges.at(-1);
+            const shot = ranges.find(item => seconds < item.end) ?? ranges[ranges.length - 1];
             if (!shot) return;
             state.activeShotId = shot.id;
             state.stage = 'editor';

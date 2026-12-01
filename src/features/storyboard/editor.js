@@ -236,7 +236,7 @@ function initEditorNavigation() {
   mobile.addEventListener('change', placeActions);
   let activePane = 1;
 
-  function scrollToPane(index, behavior = 'instant') {
+  function scrollToPane(index, behavior = 'auto') {
     if (!mobile.matches || !panes.clientWidth) return;
     panes.scrollTo({ left: index * panes.clientWidth, behavior });
   }
@@ -258,7 +258,7 @@ function initEditorNavigation() {
     if (shot) selectShot(shot.dataset.pickShot);
     const tab = event.target.closest('[data-editor-pane]');
     if (tab) scrollToPane(Number(tab.dataset.editorPane),
-      matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
+      matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   });
 
   layout.addEventListener('change', event => {
@@ -277,7 +277,11 @@ function initEditorNavigation() {
     }
   }, { passive: true });
 
-  new ResizeObserver(() => scrollToPane(activePane)).observe(panes);
+  if ('ResizeObserver' in window) {
+    new ResizeObserver(() => scrollToPane(activePane)).observe(panes);
+  } else {
+    window.addEventListener('resize', () => scrollToPane(activePane));
+  }
 
   let gesture;
   preview.addEventListener('pointerdown', event => {
