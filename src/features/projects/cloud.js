@@ -1,0 +1,211 @@
+import { state, loadPreset } from '../../app/state.js';
+import { ASSETS } from '../../data/assets.js';
+import { projects } from '../../services/project-api.js';
+
+const motions = {
+  '温柔定格': 'kb-static', '慢慢推进': 'kb-push', '柔和横移': 'kb-pan', '轻轻拉远': 'kb-pull',
+};
+const assetKeys = new Map(Object.entries(ASSETS).map(([key, url]) => [url, key]));
+const writableRoles = ['workspace_owner', 'workspace_admin', 'creator', 'editor'];
+
+function serializeShots() {
+  return state.shots.map(({ id, role, duration, shotSize, cameraMotion, transition, lighting, script, prompt, image, altImage }) => {
+    if (!assetKeys.has(image) || !assetKeys.has(altImage)) {
+      throw new Error('当前分镜含本地上传图。云端分镜现阶段支持预设图，请先切换到预设画面。');
+    }
+    return {
+      id, role, duration, shotSize, cameraMotion, transition, lighting, script, prompt,
+      image: assetKeys.get(image), altImage: assetKeys.get(altImage),
+    };
+  });
+}
+
+function hydrateShots(shots) {
+  return shots.map((shot, index) => ({
+    ...shot, code: `第 ${index + 1} 镜`, image: ASSETS[shot.image], altImage: ASSETS[shot.altImage],
+    kbClass: motions[shot.cameraMotion], status: 'planned', progress: 0,
+  }));
+}
+
+function matches(snapshot) {
+  try {
+    return JSON.stringify(serializeShots()) === snapshot;
+  } catch {
+    return false;
+  }
+}
+
+function applyProject(detail, { reset = false, preserveDraft = false } = {}) {
+  if (reset) loadPreset(detail.preset);
+  const latest = detail.versions.at(-1);
+  state.cloudProject = { ...detail, saved: JSON.stringify(latest.shots), pending: null };
+  state.projectTitle = detail.title;
+  state.versions = detail.versions.map(version => ({
+    version: `v1.${version.number}`, label: `v1.${version.number} · ${version.label}`, shots: hydrateShots(version.shots),
+  }));
+  state.storyboardVersion = state.versions.at(-1).version;
+  if (!preserveDraft) {
+    state.shots = hydrateShots(latest.shots);
+    if (!state.shots.some(shot => shot.id === state.activeShotId)) state.activeShotId = state.shots[0].id;
+  }
+  state.messages = detail.turns.flatMap(turn => [
+    { id: `u-${turn.revision}`, role: 'user', text: turn.prompt },
+    { id: `d-${turn.revision}`, role: 'director', text: turn.mock ? `[Mock] ${turn.reply}` : turn.reply },
+  ]);
+  if (!state.messages.length) {
+    state.messages.push({ id: 'cloud-ready', role: 'director', text: '云端项目已打开。可以输入分镜修改指令。', showCards: true });
+  } else {
+    state.messages.at(-1).showCards = true;
+  }
+}
+
+export function canLeaveCloudProject() {
+  const project = state.cloudProject;
+  if (project?.busy) return false;
+  return !project || matches(project.saved) || window.confirm('当前分镜有未保存的修改。确定离开？');
+}
+
+async function saveCurrent() {
+  const project = state.cloudProject;
+  if (!project || !writableRoles.includes(project.role)) throw new Error('没有保存分镜的权限');
+  if (project.busy) throw new Error('请等待当前操作完成');
+  if (project.draftConflict) throw new Error('草稿与 AI 更新冲突。请先保留需要的本地内容，再重新打开项目。');
+  const shots = serializeShots();
+  const snapshot = JSON.stringify(shots);
+  project.busy = true;
+  try {
+    const detail = await projects.save(project.id, { shots, expected_revision: project.revision });
+    if (state.cloudProject === project) applyProject(detail, { preserveDraft: !matches(snapshot) });
+  } finally {
+    project.busy = false;
+  }
+}
+
+export async function sendCloudChat(text) {
+  const project = state.cloudProject;
+  if (project.busy) throw new Error('请等待当前操作完成');
+  if (!writableRoles.slice(0, 3).includes(project.role)) throw new Error('当前角色不能发送 AI 对话');
+  if (!matches(project.saved)) {
+    throw new Error('分镜有未保存的修改，请在云端项目中保存后再发送。');
+  }
+  const id = project.id;
+  const snapshot = JSON.stringify(serializeShots());
+  const request = project.pending?.text === text ? project.pending : {
+    text, request_key: crypto.randomUUID(), expected_revision: project.revision,
+  };
+  project.pending = request;
+  project.busy = true;
+  try {
+    const detail = await projects.chat(id, request);
+    if (state.cloudProject === project) {
+      const preserveDraft = !matches(snapshot);
+      applyProject(detail, { preserveDraft });
+      state.cloudProject.draftConflict = preserveDraft && state.cloudProject.saved !== project.saved;
+    }
+  } finally {
+    project.busy = false;
+  }
+}
+
+export function initCloudProjects(renderAll, stopPlayback) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'w-[min(92vw,30rem)] rounded-3xl border border-white/20 bg-zinc-900 p-6 text-white backdrop:bg-black/60';
+  dialog.setAttribute('aria-labelledby', 'cloudProjectsTitle');
+  dialog.innerHTML = `
+    <div class="grid gap-3">
+      <div class="flex items-center justify-between">
+        <h2 id="cloudProjectsTitle" class="text-lg font-semibold">云端项目</h2>
+        <button type="button" data-close aria-label="关闭">✕</button>
+      </div>
+      <label class="grid gap-1 text-sm">工作空间
+        <select data-workspace class="rounded-lg border border-zinc-600 bg-zinc-800 p-2"></select>
+      </label>
+      <label class="grid gap-1 text-sm">已有项目
+        <select data-project class="rounded-lg border border-zinc-600 bg-zinc-800 p-2"></select>
+      </label>
+      <label class="grid gap-1 text-sm">新项目名称
+        <input data-title maxlength="120" class="rounded-lg border border-zinc-600 bg-zinc-800 p-2">
+      </label>
+      <div class="flex flex-wrap gap-3 text-sm">
+        <button type="button" data-open class="underline">打开项目</button>
+        <button type="button" data-create class="underline">以当前分镜创建项目</button>
+        <button type="button" data-save class="underline">保存当前分镜</button>
+      </div>
+      <p data-status role="status" class="text-sm text-zinc-300"></p>
+    </div>`;
+  document.body.append(dialog);
+  const workspace = dialog.querySelector('[data-workspace]');
+  const list = dialog.querySelector('[data-project]');
+  const title = dialog.querySelector('[data-title]');
+  const status = dialog.querySelector('[data-status]');
+  const create = dialog.querySelector('[data-create]');
+  const open = dialog.querySelector('[data-open]');
+  const save = dialog.querySelector('[data-save]');
+  const controls = [workspace, list, create, open, save];
+
+  function updateControls() {
+    const role = state.workspaces.find(item => item.id === workspace.value)?.role;
+    create.disabled = !writableRoles.slice(0, 3).includes(role);
+    open.disabled = !list.value;
+    save.disabled = !writableRoles.includes(state.cloudProject?.role);
+  }
+
+  async function refreshList() {
+    list.replaceChildren(new Option('选择项目', ''));
+    if (!workspace.value) return;
+    const items = await projects.list(workspace.value);
+    list.append(...items.map(item => new Option(item.title, item.id)));
+    if (state.cloudProject?.workspace_id === workspace.value) list.value = state.cloudProject.id;
+  }
+
+  async function run(work) {
+    controls.forEach(control => { control.disabled = true; });
+    status.textContent = '处理中…';
+    try {
+      status.textContent = await work() || state.cloudProject?.title || '';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      workspace.disabled = list.disabled = false;
+      updateControls();
+    }
+  }
+
+  dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+  workspace.addEventListener('change', () => run(refreshList));
+  list.addEventListener('change', updateControls);
+  open.addEventListener('click', () => {
+    if (!canLeaveCloudProject()) return;
+    run(async () => {
+      const detail = await projects.get(list.value);
+      stopPlayback();
+      applyProject(detail, { reset: true });
+      renderAll();
+    });
+  });
+  create.addEventListener('click', () => run(async () => {
+    if (state.cloudProject?.busy) throw new Error('请等待当前操作完成');
+    if (!title.value.trim()) throw new Error('请输入新项目名称');
+    const detail = await projects.create(workspace.value, {
+      title: title.value.trim(), preset: state.presetKey, shots: serializeShots(),
+    });
+    stopPlayback();
+    applyProject(detail, { reset: true });
+    renderAll();
+    await refreshList();
+    return '云端项目已创建';
+  }));
+  save.addEventListener('click', () => run(async () => {
+    await saveCurrent();
+    renderAll();
+    return '分镜已保存';
+  }));
+
+  return () => {
+    workspace.replaceChildren(...state.workspaces.map(item => new Option(item.name, item.id)));
+    if (state.cloudProject) workspace.value = state.cloudProject.workspace_id;
+    title.value = state.projectTitle;
+    dialog.showModal();
+    run(refreshList);
+  };
+}

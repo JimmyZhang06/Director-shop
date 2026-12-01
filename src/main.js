@@ -11,35 +11,56 @@ import './styles/main.css';
 import { mountShell } from './app/shell.js';
 import { initCustomSelects } from './shared/select.js';
 import { initMobileKeyboard } from './app/mobile-keyboard.js';
+import { initAccount } from './features/auth/account.js';
+import { canLeaveCloudProject, initCloudProjects } from './features/projects/cloud.js';
 
-mountShell(document.getElementById('app'));
-initMobileKeyboard(document.querySelector('.app-shell'));
+const root = document.getElementById('app');
 
-const d = new Date();
-document.getElementById('heroDateText').textContent = d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', weekday: 'short' });
-
-document.getElementById('btnBrandHome').addEventListener('click', () => { state.stage = 'chat'; stopPlayback(); leaveToolPage(renderAll); });
-
-document.querySelectorAll('.stage-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    state.stage = btn.dataset.stage;
-    if (state.stage !== 'production') stopPlayback();
-    leaveToolPage(renderAll);
+if (['/admin', '/admin/'].includes(window.location.pathname)) {
+  const { mountAdmin } = await import('./features/admin/admin.js');
+  mountAdmin(root);
+} else {
+  mountShell(document.getElementById('app'));
+  const openCloud = initCloudProjects(renderAll, stopPlayback);
+  initAccount(document.getElementById('btnAccount'), {
+    openCloud,
+    resetCloud() {
+      if (!state.cloudProject) return;
+      stopPlayback();
+      loadPreset(state.presetKey);
+      state.stage = 'chat';
+      leaveToolPage(renderAll);
+    },
   });
-});
-initChat(renderAll);
-initVoice(renderAll);
-initEditor(renderAll);
-initProduction(renderAll);
+  initMobileKeyboard(document.querySelector('.app-shell'));
 
-document.querySelectorAll('.preset-btn').forEach(button => {
-  button.addEventListener('click', () => {
-    loadPreset(button.dataset.preset);
-    showToast(`已切换为「${state.shopName}」灵感`);
-    renderAll();
+  const d = new Date();
+  document.getElementById('heroDateText').textContent = d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', weekday: 'short' });
+
+  document.getElementById('btnBrandHome').addEventListener('click', () => { state.stage = 'chat'; stopPlayback(); leaveToolPage(renderAll); });
+
+  document.querySelectorAll('.stage-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.stage = btn.dataset.stage;
+      if (state.stage !== 'production') stopPlayback();
+      leaveToolPage(renderAll);
+    });
   });
-});
+  initChat(renderAll);
+  initVoice(renderAll);
+  initEditor(renderAll);
+  initProduction(renderAll);
 
-loadPreset('cafe');
-initPanels(renderAll, stopPlayback);
-initCustomSelects(document.getElementById('app'));
+  document.querySelectorAll('.preset-btn').forEach(button => {
+    button.addEventListener('click', () => {
+      if (!canLeaveCloudProject()) return;
+      loadPreset(button.dataset.preset);
+      showToast(`已切换为「${state.shopName}」灵感`);
+      renderAll();
+    });
+  });
+
+  loadPreset('cafe');
+  initPanels(renderAll, stopPlayback);
+  initCustomSelects(document.getElementById('app'));
+}
