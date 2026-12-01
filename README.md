@@ -25,6 +25,7 @@ DIRECTOR 是面向小店经营者的短视频创作工作台。用户可以从�
 
 - [功能状态与边界](#功能状态与边界)
 - [导演 Agent 设计](#导演-agent-设计)
+- [导演 Agent 构建指南](#导演-agent-构建指南)
 - [页面截图](#页面截图)
 - [技术架构](#技术架构)
 - [快速开始](#快速开始)
@@ -75,6 +76,15 @@ DIRECTOR 是面向小店经营者的短视频创作工作台。用户可以从�
 详细设计、当前输入输出契约、执行时序、权限边界、工具接入规划和评测路线见：
 
 - [DIRECTOR Agent 设计说明](docs/DIRECTOR_AGENT_DESIGN.md)
+
+## 导演 Agent 构建指南
+
+如果需要在现有仓库基础上继续实现导演 Agent，请先阅读：
+
+- [DIRECTOR Agent 设计说明](docs/DIRECTOR_AGENT_DESIGN.md)：说明当前实现、目标架构、能力边界和设计原则。
+- [DIRECTOR Agent 构建实施指南](docs/DIRECTOR_AGENT_BUILD_GUIDE.md)：说明从现有代码出发的模块拆分、数据模型、Context Builder、Planner、Prompt、工具执行、生图 / 视频 / 语音接入顺序及验收标准。
+
+构建指南将已实现能力与待开发规划分开标注，并提供分阶段实施要求，可作为后续 Coding Agent 的开发任务依据。
 
 ## 页面截图
 
