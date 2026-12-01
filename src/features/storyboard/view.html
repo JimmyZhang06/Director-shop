@@ -1,26 +1,23 @@
 <main id="stage-editor" class="hidden flex-1 min-h-0 overflow-hidden px-3 sm:px-8 lg:pr-20 pt-2">
   <div class="editor-layout max-w-6xl mx-auto w-full min-h-0 flex flex-col gap-3">
-    <header class="editor-toolbar shrink-0 grid gap-2">
-      <div class="flex min-w-0 items-center gap-2">
-        <div id="editorShotList" class="flex flex-1 min-w-0 overflow-x-auto gap-1.5 p-1" aria-label="选择分镜"></div>
-        <button id="btnAddShot" type="button" class="floating-pill px-3 py-2 text-xs shrink-0">加一镜</button>
-      </div>
-      <div class="flex flex-wrap items-center justify-between gap-2">
+    <header class="editor-toolbar hidden shrink-0 gap-2 lg:grid">
+      <div id="editorShotList" class="flex min-w-0 overflow-x-auto gap-1.5 p-1" aria-label="选择分镜"></div>
+      <div id="editorDesktopActions" class="flex flex-wrap items-center justify-between gap-2">
         <span id="editorTotalDur" class="text-xs text-ink-secondary"></span>
-        <div class="flex min-w-0 items-center gap-2">
+        <div id="editorActions" class="flex flex-wrap items-center gap-2">
+          <button id="btnAddShot" type="button" class="floating-pill px-3 py-2 text-xs">加一镜</button>
           <select id="versionSelect" aria-label="分镜版本" class="max-w-32 bg-white/80 border border-ink-primary/10 rounded-full px-2 py-1 text-xs"></select>
           <button id="btnEditorProceed" type="button" class="voice-orb rounded-full px-3 py-2 text-white text-xs">确认脚本</button>
         </div>
       </div>
-      <nav class="editor-pane-nav floating-pill flex gap-1 p-1 lg:hidden" aria-label="分镜工作区">
-        <button type="button" data-editor-pane="0">导演对话</button>
-        <button type="button" data-editor-pane="1" aria-current="true">分镜预览</button>
-        <button type="button" data-editor-pane="2">调整参数</button>
-      </nav>
     </header>
 
     <div id="editorPanes" class="editor-panes flex-1 min-h-0">
       <section class="editor-pane editor-chat min-w-0 flex flex-col" aria-label="导演对话">
+      <div class="flex items-center justify-between px-2 lg:hidden">
+        <h2 class="text-sm font-medium">导演对话</h2>
+        <button type="button" data-editor-pane="1" class="editor-quiet-button">返回预览</button>
+      </div>
       <div id="copilotStream" class="flex-1 min-h-0 overflow-y-auto py-3 px-1 space-y-4"></div>
 
       <div class="shrink-0 py-2 space-y-2.5">
@@ -42,7 +39,16 @@
 
       </section>
       <section id="editorPreview" class="editor-pane editor-preview min-w-0" aria-label="分镜预览"></section>
-      <section id="manualEditorBody" class="editor-pane editor-parameters min-w-0 overflow-y-auto" aria-label="调整参数"></section>
+      <section class="editor-pane editor-parameters min-w-0 overflow-y-auto" aria-label="调整参数">
+        <div class="flex justify-end lg:hidden">
+          <button type="button" data-editor-pane="1" class="editor-quiet-button">返回预览</button>
+        </div>
+        <div id="manualEditorBody"></div>
+        <details class="mt-4 px-1 pb-3 lg:hidden">
+          <summary class="cursor-pointer py-2 text-sm text-ink-secondary">分镜管理</summary>
+          <div id="editorMobileActions" class="pt-2"></div>
+        </details>
+      </section>
     </div>
   </div>
 </main>

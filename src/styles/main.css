@@ -544,16 +544,15 @@ input[type="range"]::-webkit-slider-thumb {
   border: 1px solid rgba(30, 34, 39, 0.1);
 }
 
-.editor-shot-chip[aria-pressed="true"],
-.editor-pane-nav [aria-current="true"] {
+.editor-shot-chip[aria-pressed="true"] {
   background: #1e2227;
   color: white;
 }
 
-.editor-pane-nav button {
-  flex: 1;
-  padding: 0.5rem 0.25rem;
-  border-radius: 9999px;
+.editor-quiet-button {
+  min-height: 2.5rem;
+  padding-inline: 0.625rem;
+  color: #4e5661;
   font-size: 0.8125rem;
 }
 

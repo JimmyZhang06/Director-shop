@@ -30,12 +30,15 @@ export function renderEditor(flash = false) {
   list.scrollLeft += offset - (list.clientWidth - selected.offsetWidth) / 2;
 
   document.getElementById('editorPreview').innerHTML = `
-    <div class="flex items-center justify-between gap-2 pb-2">
-      <h2 class="font-serif text-lg">${escapeHtml(shot.code)} · ${escapeHtml(shot.role)}</h2>
-      <div class="flex shrink-0 gap-1 lg:hidden">
-        <button type="button" data-step-shot="-1" ${activeIdx === 0 ? 'disabled' : ''} class="floating-pill px-2 py-1 text-xs disabled:opacity-40">上一镜</button>
-        <button type="button" data-step-shot="1" ${activeIdx === state.shots.length - 1 ? 'disabled' : ''} class="floating-pill px-2 py-1 text-xs disabled:opacity-40">下一镜</button>
-      </div>
+    <div class="flex min-w-0 items-center justify-between gap-1 pb-2">
+      <button type="button" data-editor-pane="0" class="editor-quiet-button shrink-0 lg:hidden">对话</button>
+      <h2 class="hidden font-serif text-lg lg:block">${escapeHtml(shot.code)} · ${escapeHtml(shot.role)}</h2>
+      <select data-editor-shot-select aria-label="当前分镜，选择其他镜头" class="min-w-0 max-w-full truncate bg-transparent text-center text-sm text-ink-primary lg:hidden">
+        ${state.shots.map((item, index) => `
+          <option value="${escapeHtml(item.id)}" ${item.id === shot.id ? 'selected' : ''}>第 ${index + 1} 镜 / ${state.shots.length}</option>
+        `).join('')}
+      </select>
+      <button type="button" data-editor-pane="2" class="editor-quiet-button shrink-0 lg:hidden">参数</button>
     </div>
     <div class="editor-preview-frame relative overflow-hidden rounded-[20px] shadow-lg">
       <img src="${shot.image}" alt="${escapeHtml(shot.code)}" draggable="false" class="w-full h-full object-cover" />
@@ -190,7 +193,15 @@ function initEditorNavigation() {
   const preview = document.getElementById('editorPreview');
   const layout = panes.closest('.editor-layout');
   const mobile = matchMedia('(max-width: 1023px)');
-  const tabs = layout.querySelectorAll('[data-editor-pane]');
+  const actions = document.getElementById('editorActions');
+
+  function placeActions() {
+    const destination = mobile.matches ? 'editorMobileActions' : 'editorDesktopActions';
+    document.getElementById(destination).append(actions);
+  }
+
+  placeActions();
+  mobile.addEventListener('change', placeActions);
   let activePane = 1;
 
   function scrollToPane(index, behavior = 'instant') {
@@ -201,7 +212,7 @@ function initEditorNavigation() {
   function selectShot(id) {
     if (!id || id === state.activeShotId) return;
     state.activeShotId = id;
-    document.getElementById('manualEditorBody').scrollTop = 0;
+    document.getElementById('manualEditorBody').closest('.editor-parameters').scrollTop = 0;
     renderEditor();
   }
 
@@ -213,17 +224,21 @@ function initEditorNavigation() {
   layout.addEventListener('click', event => {
     const shot = event.target.closest('[data-pick-shot]');
     if (shot) selectShot(shot.dataset.pickShot);
-    const step = event.target.closest('[data-step-shot]');
-    if (step) stepShot(Number(step.dataset.stepShot));
     const tab = event.target.closest('[data-editor-pane]');
     if (tab) scrollToPane(Number(tab.dataset.editorPane),
       matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
   });
 
+  layout.addEventListener('change', event => {
+    if (event.target.matches('[data-editor-shot-select]')) {
+      selectShot(event.target.value);
+      preview.querySelector('[data-editor-shot-select]').focus({ preventScroll: true });
+    }
+  });
+
   panes.addEventListener('scroll', () => {
     if (!mobile.matches || !panes.clientWidth) return;
     activePane = Math.round(panes.scrollLeft / panes.clientWidth);
-    tabs.forEach((tab, index) => tab.setAttribute('aria-current', String(index === activePane)));
     if (activePane === 0) {
       const stream = document.getElementById('copilotStream');
       stream.scrollTop = stream.scrollHeight;
@@ -234,7 +249,7 @@ function initEditorNavigation() {
 
   let gesture;
   preview.addEventListener('pointerdown', event => {
-    if (!mobile.matches || event.pointerType !== 'touch' || !event.isPrimary || event.target.closest('button')) return;
+    if (!mobile.matches || event.pointerType !== 'touch' || !event.isPrimary || event.target.closest('button, select')) return;
     gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
     preview.setPointerCapture(event.pointerId);
   });
