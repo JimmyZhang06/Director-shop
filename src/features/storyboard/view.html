@@ -27,13 +27,13 @@
       <div id="copilotStream" class="flex-1 min-h-0 overflow-y-auto py-3 px-1 space-y-4"></div>
 
       <div class="shrink-0 py-2 space-y-2.5">
-        <div class="flex flex-wrap gap-1.5">
+        <div class="copilot-shortcuts flex flex-wrap gap-1.5">
           <button data-copilot-cmd="把这一镜的话改得更温柔自然" class="copilot-chip text-[11px] px-2.5 py-1 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 text-ink-secondary hover:text-ink-primary transition-colors">语气更温柔</button>
           <button data-copilot-cmd="精简这一镜口播，留多一点呼吸感" class="copilot-chip text-[11px] px-2.5 py-1 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 text-ink-secondary hover:text-ink-primary transition-colors">更精简留白</button>
           <button data-copilot-cmd="把全片脚本统一成温暖治愈的小店口吻" class="copilot-chip text-[11px] px-2.5 py-1 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 text-ink-secondary hover:text-ink-primary transition-colors">统一全片口吻</button>
         </div>
         <div class="composer-pill flex items-center gap-2 rounded-full p-2 pl-4">
-          <input id="copilotInput" type="text" aria-label="导演对话输入" placeholder="告诉导演怎么改这一镜…" class="min-w-0 flex-1 bg-transparent border-0 outline-none text-sm text-ink-primary placeholder-ink-muted" />
+          <input id="copilotInput" type="text" enterkeyhint="send" aria-label="导演对话输入" placeholder="告诉导演怎么改这一镜…" class="min-w-0 flex-1 bg-transparent border-0 outline-none text-sm text-ink-primary placeholder-ink-muted" />
           <button id="btnCopilotVoice" type="button" class="mic-ghost-btn w-9 h-9 rounded-full flex items-center justify-center shrink-0" title="语音修改这一镜">
             <i data-lucide="mic" class="w-3.5 h-3.5"></i>
           </button>
