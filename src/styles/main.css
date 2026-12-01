@@ -445,10 +445,6 @@ input[type="range"]::-webkit-slider-thumb {
     --composer-offset: calc(0.65rem + var(--dock-clearance));
   }
 
-  #stage-editor > div {
-    height: auto;
-  }
-
   .production-preview {
     flex: none;
     align-items: stretch;
@@ -532,7 +528,6 @@ input[type="range"]::-webkit-slider-thumb {
   }
 
   #chatScroll,
-  #stage-editor,
   #stage-production,
   .tool-page {
     mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - var(--dock-clearance) - 1.25rem), transparent);
@@ -541,5 +536,82 @@ input[type="range"]::-webkit-slider-thumb {
   #stage-editor,
   #stage-production {
     padding-bottom: calc(1.25rem + var(--dock-clearance));
+  }
+}
+
+.editor-shot-chip {
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(30, 34, 39, 0.1);
+}
+
+.editor-shot-chip[aria-pressed="true"],
+.editor-pane-nav [aria-current="true"] {
+  background: #1e2227;
+  color: white;
+}
+
+.editor-pane-nav button {
+  flex: 1;
+  padding: 0.5rem 0.25rem;
+  border-radius: 9999px;
+  font-size: 0.8125rem;
+}
+
+.editor-preview {
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-preview-frame {
+  flex: 1;
+  min-height: 0;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.editor-preview-frame img {
+  object-fit: contain;
+}
+
+.editor-parameters {
+  padding: 0.5rem 0.25rem;
+}
+
+@media (min-width: 1024px) {
+  .editor-panes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 1.25rem;
+    padding-bottom: 1rem;
+  }
+
+  .editor-chat {
+    order: 3;
+  }
+}
+
+@media (max-width: 1023px) {
+  #stage-editor > .editor-layout {
+    height: 100%;
+  }
+
+  .editor-panes {
+    display: flex;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+
+  .editor-pane {
+    flex: 0 0 100%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+
+  .editor-preview {
+    touch-action: pan-x;
+    user-select: none;
   }
 }

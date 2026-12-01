@@ -24,7 +24,7 @@ export const state = {
   ],
   messages: [],
   copilotMessages: [
-    { role: 'director', text: '左侧可以手动改字、调时长或切换候选帧；不想动手的话，直接在这里告诉我你想怎么改就行。' }
+    { role: 'director', text: '告诉我想怎么改当前镜头，比如调整口播、时长或运镜。' }
   ],
   production: {
     status: 'idle', // idle | running | awaiting_review | approved

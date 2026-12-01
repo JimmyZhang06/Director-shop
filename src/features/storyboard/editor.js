@@ -1,13 +1,16 @@
 import { ASSETS } from '../../data/assets.js';
 import { state } from '../../app/state.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
-import { getTotalDuration, formatTime, getShotRanges, pushVersion, renumberShots } from './model.js';
+import { getTotalDuration, pushVersion, renumberShots } from './model.js';
 import { applyDirectorInstruction } from './director.js';
 import { openConfirmModal } from '../production/production.js';
 import { renderIcons } from '../../shared/icons.js';
 
 export function renderEditor(flash = false) {
-  const ranges = getShotRanges();
+  const activeIdx = Math.max(0, state.shots.findIndex(shot => shot.id === state.activeShotId));
+  const shot = state.shots[activeIdx];
+  if (!shot) return;
+  state.activeShotId = shot.id;
   document.getElementById('editorTotalDur').textContent = `${state.shots.length} 镜 · 共 ${getTotalDuration()}s`;
 
   const verSel = document.getElementById('versionSelect');
@@ -15,34 +18,31 @@ export function renderEditor(flash = false) {
     <option value="${v.version}" ${v.version === state.storyboardVersion ? 'selected' : ''}>${escapeHtml(v.label)}</option>
   `).join('');
 
-  const listEl = document.getElementById('editorShotList');
-  listEl.innerHTML = ranges.map(s => {
-    const active = s.id === state.activeShotId;
-    return `
-      <button data-pick-shot="${s.id}" class="shrink-0 w-44 lg:w-full text-left p-2.5 rounded-[16px] border transition-all flex items-center gap-2.5 ${
-        active ? 'bg-white border-ink-primary/25 shadow-sm' : 'bg-white/45 border-transparent hover:bg-white/75'
-      }">
-        <img src="${s.image}" alt="${escapeHtml(s.code)}" class="w-10 h-14 object-cover rounded-xl shrink-0" />
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center justify-between text-[11px]">
-            <span class="font-medium text-ink-primary">${escapeHtml(s.code)}</span>
-            <span class="font-mono text-[10px] text-ink-muted">${formatTime(s.start)}</span>
-          </div>
-          <div class="text-[11px] text-ink-secondary truncate mt-1">${escapeHtml(s.script)}</div>
-          <div class="font-mono text-[10px] text-ink-muted mt-0.5">${s.duration}s</div>
-        </div>
-      </button>
-    `;
-  }).join('');
+  const list = document.getElementById('editorShotList');
+  list.innerHTML = state.shots.map(item => `
+    <button type="button" data-pick-shot="${escapeHtml(item.id)}" aria-pressed="${item.id === shot.id}"
+      class="editor-shot-chip shrink-0 rounded-full px-3 py-2 text-xs">
+      ${escapeHtml(item.code)} <span data-shot-duration class="opacity-75">${item.duration}s</span>
+    </button>
+  `).join('');
+  const selected = list.children[activeIdx];
+  const offset = selected.getBoundingClientRect().left - list.getBoundingClientRect().left;
+  list.scrollLeft += offset - (list.clientWidth - selected.offsetWidth) / 2;
 
-  listEl.querySelectorAll('[data-pick-shot]').forEach(btn => {
-    btn.addEventListener('click', () => { state.activeShotId = btn.dataset.pickShot; renderEditor(); });
-  });
-
-  const activeIdx = state.shots.findIndex(s => s.id === state.activeShotId);
-  const shot = state.shots[activeIdx] || state.shots[0];
-  if (!shot) return;
-  state.activeShotId = shot.id;
+  document.getElementById('editorPreview').innerHTML = `
+    <div class="flex items-center justify-between gap-2 pb-2">
+      <h2 class="font-serif text-lg">${escapeHtml(shot.code)} · ${escapeHtml(shot.role)}</h2>
+      <div class="flex shrink-0 gap-1 lg:hidden">
+        <button type="button" data-step-shot="-1" ${activeIdx === 0 ? 'disabled' : ''} class="floating-pill px-2 py-1 text-xs disabled:opacity-40">上一镜</button>
+        <button type="button" data-step-shot="1" ${activeIdx === state.shots.length - 1 ? 'disabled' : ''} class="floating-pill px-2 py-1 text-xs disabled:opacity-40">下一镜</button>
+      </div>
+    </div>
+    <div class="editor-preview-frame relative overflow-hidden rounded-[20px] shadow-lg">
+      <img src="${shot.image}" alt="${escapeHtml(shot.code)}" draggable="false" class="w-full h-full object-cover" />
+      <button id="btnSwapImg" type="button" class="floating-pill absolute bottom-3 right-3 px-3 py-2 text-xs">切换候选画面</button>
+    </div>
+    <p class="mt-2 text-sm text-ink-secondary line-clamp-2" id="editorPreviewScript">${escapeHtml(shot.script)}</p>
+  `;
 
   const body = document.getElementById('manualEditorBody');
   body.innerHTML = `
@@ -65,17 +65,7 @@ export function renderEditor(flash = false) {
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
-        <div class="md:col-span-5 space-y-2.5">
-          <div class="relative aspect-[3/4] rounded-[20px] overflow-hidden shadow-lg border-2 border-white/90">
-            <img src="${shot.image}" alt="${escapeHtml(shot.code)}" class="w-full h-full object-cover" />
-            <button id="btnSwapImg" class="absolute bottom-3 right-3 px-3 py-1 rounded-full bg-white/90 hover:bg-white text-[11px] text-ink-primary shadow-sm transition-colors">
-              切换候选画面
-            </button>
-          </div>
-        </div>
-
-        <div class="md:col-span-7 space-y-4">
+      <div class="space-y-4">
           <div>
             <div class="flex items-center justify-between mb-1.5">
               <label class="text-xs font-medium text-ink-primary">这一镜说的话（口播 / 字幕）</label>
@@ -125,7 +115,6 @@ export function renderEditor(flash = false) {
             <summary class="text-xs text-ink-secondary cursor-pointer select-none">展开高级画面提示词 (Visual Prompt)</summary>
             <textarea id="fieldPrompt" rows="2" class="mt-2.5 w-full bg-white/90 border border-ink-primary/10 rounded-xl px-3 py-2 font-mono text-[11px] text-ink-secondary outline-none resize-none">${escapeHtml(shot.prompt)}</textarea>
           </details>
-        </div>
       </div>
     </div>
   `;
@@ -133,8 +122,7 @@ export function renderEditor(flash = false) {
   document.getElementById('fieldScript').addEventListener('input', e => {
     shot.script = e.target.value;
     document.getElementById('charCount').textContent = `${shot.script.length} 字`;
-    const sub = document.querySelector(`[data-pick-shot="${shot.id}"] .truncate`);
-    if (sub) sub.textContent = shot.script;
+    document.getElementById('editorPreviewScript').textContent = shot.script;
   });
   document.getElementById('fieldShotSize').addEventListener('change', e => { shot.shotSize = e.target.value; });
   document.getElementById('fieldCamera').addEventListener('change', e => {
@@ -143,6 +131,7 @@ export function renderEditor(flash = false) {
   });
   document.getElementById('fieldDuration').addEventListener('input', e => {
     shot.duration = parseInt(e.target.value, 10);
+    selected.querySelector('[data-shot-duration]').textContent = `${shot.duration}s`;
     document.getElementById('durReadout').textContent = `${shot.duration} 秒`;
     document.getElementById('editorTotalDur').textContent = `${state.shots.length} 镜 · 共 ${getTotalDuration()}s`;
   });
@@ -183,15 +172,84 @@ export function renderEditor(flash = false) {
 
 function renderCopilot() {
   const el = document.getElementById('copilotStream');
-  el.innerHTML = state.copilotMessages.map(m => `
-    <div class="${m.role === 'user' ? 'bg-ink-primary text-white ml-6 rounded-[18px] rounded-tr-sm' : 'bg-white/80 text-ink-primary mr-3 rounded-[18px] rounded-tl-sm border border-ink-primary/6'} px-3.5 py-2.5 whitespace-pre-line">
-      ${escapeHtml(m.text)}
+  el.innerHTML = state.copilotMessages.map(message => message.role === 'user' ? `
+    <div class="flex justify-end">
+      <div class="max-w-lg milk-pill rounded-[22px] rounded-tr-md px-5 py-3.5 text-sm text-ink-primary leading-relaxed whitespace-pre-line break-words">${escapeHtml(message.text)}</div>
+    </div>
+  ` : `
+    <div class="milk-card rounded-[24px] p-5 text-sm text-ink-primary leading-relaxed">
+      <div class="mb-2 flex items-center gap-2 font-medium"><span class="w-1.5 h-1.5 rounded-full bg-warm-accent"></span>小店导演</div>
+      <p class="whitespace-pre-line break-words">${escapeHtml(message.text)}</p>
     </div>
   `).join('');
   el.scrollTop = el.scrollHeight;
 }
 
+function initEditorNavigation() {
+  const panes = document.getElementById('editorPanes');
+  const preview = document.getElementById('editorPreview');
+  const layout = panes.closest('.editor-layout');
+  const mobile = matchMedia('(max-width: 1023px)');
+  const tabs = layout.querySelectorAll('[data-editor-pane]');
+  let activePane = 1;
+
+  function scrollToPane(index, behavior = 'instant') {
+    if (!mobile.matches || !panes.clientWidth) return;
+    panes.scrollTo({ left: index * panes.clientWidth, behavior });
+  }
+
+  function selectShot(id) {
+    if (!id || id === state.activeShotId) return;
+    state.activeShotId = id;
+    document.getElementById('manualEditorBody').scrollTop = 0;
+    renderEditor();
+  }
+
+  function stepShot(direction) {
+    const index = state.shots.findIndex(shot => shot.id === state.activeShotId);
+    selectShot(state.shots[index + direction]?.id);
+  }
+
+  layout.addEventListener('click', event => {
+    const shot = event.target.closest('[data-pick-shot]');
+    if (shot) selectShot(shot.dataset.pickShot);
+    const step = event.target.closest('[data-step-shot]');
+    if (step) stepShot(Number(step.dataset.stepShot));
+    const tab = event.target.closest('[data-editor-pane]');
+    if (tab) scrollToPane(Number(tab.dataset.editorPane),
+      matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
+  });
+
+  panes.addEventListener('scroll', () => {
+    if (!mobile.matches || !panes.clientWidth) return;
+    activePane = Math.round(panes.scrollLeft / panes.clientWidth);
+    tabs.forEach((tab, index) => tab.setAttribute('aria-current', String(index === activePane)));
+    if (activePane === 0) {
+      const stream = document.getElementById('copilotStream');
+      stream.scrollTop = stream.scrollHeight;
+    }
+  }, { passive: true });
+
+  new ResizeObserver(() => scrollToPane(activePane)).observe(panes);
+
+  let gesture;
+  preview.addEventListener('pointerdown', event => {
+    if (!mobile.matches || event.pointerType !== 'touch' || !event.isPrimary || event.target.closest('button')) return;
+    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    preview.setPointerCapture(event.pointerId);
+  });
+  preview.addEventListener('pointercancel', () => { gesture = null; });
+  preview.addEventListener('pointerup', event => {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    gesture = null;
+    if (Math.abs(dy) >= 42 && Math.abs(dy) > Math.abs(dx) * 1.3) stepShot(dy < 0 ? 1 : -1);
+  });
+}
+
 export function initEditor(renderAll) {
+  initEditorNavigation();
   document.getElementById('btnAddShot').addEventListener('click', () => {
     const n = state.shots.length + 1;
     const ns = {
