@@ -447,19 +447,12 @@ input[type="range"]::-webkit-slider-thumb {
   }
 
   #stage-chat {
+    --composer-offset: 0.5rem;
     overflow: visible;
   }
 
-  .chat-scroll {
-    padding-bottom: 0.5rem;
-    scroll-padding-bottom: 0.5rem;
-  }
-
-  .chat-composer {
-    position: relative;
-    inset: auto;
-    flex: none;
-    padding-block: 0.375rem;
+  #stage-chat .chat-scroll {
+    min-height: 0;
   }
 
   #stage-production {
