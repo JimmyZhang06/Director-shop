@@ -4,6 +4,7 @@ import { getTotalDuration, getEstimatedCost, formatTime, getShotRanges } from '.
 import { toggleAmbientSound } from './audio.js';
 import { exportPackage } from './export.js';
 import { initGearScrubber, renderGearTicks, updateMonitor } from './timeline.js';
+import { openCloudVideos } from './cloud-video.js';
 import { renderIcons } from '../../shared/icons.js';
 
 export function renderProduction() {
@@ -24,6 +25,12 @@ export function renderProduction() {
   if (state.production.status === 'awaiting_review') mainBtn.textContent = '审核通过并锁定成片';
   else if (state.production.status === 'approved') mainBtn.textContent = '✓ 已锁定成片（可重新生成）';
   else mainBtn.textContent = '确认并开始生成视频';
+
+  if (state.cloudProject) {
+    document.getElementById('prodCostPill').textContent = '每镜占用 1 次额度';
+    document.getElementById('prodStatusLabel').textContent = '从已保存的分镜生成 AI 镜头';
+    mainBtn.textContent = 'AI 镜头生成与记录';
+  }
 
   const list = document.getElementById('prodShotList');
   list.innerHTML = ranges.map(s => {
@@ -180,6 +187,10 @@ function togglePlayback(forcePlay = null) {
 }
 
 export function openConfirmModal() {
+  if (state.cloudProject) {
+    openCloudVideos();
+    return;
+  }
   document.getElementById('modalVer').textContent = state.storyboardVersion;
   document.getElementById('modalStats').textContent = `${state.shots.length} 镜 · 共 ${getTotalDuration()}s`;
   document.getElementById('modalCost').textContent = `¥${getEstimatedCost().toFixed(2)}`;
