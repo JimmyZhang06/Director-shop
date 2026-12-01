@@ -557,7 +557,10 @@ input[type="range"]::-webkit-slider-thumb {
     backdrop-filter: none;
   }
 
-  .app-shell[data-keyboard] .tool-dock {
+  .app-shell[data-keyboard] .tool-dock,
+  .app-shell[data-composing] .tool-dock,
+  .app-shell[data-composing] .chat-composer :is(.bubble-trigger, #btnQuickDictate, #btnOpenVoice),
+  .app-shell[data-composing] .editor-chat :is(.copilot-shortcuts, #btnCopilotVoice) {
     display: none;
   }
 

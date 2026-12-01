@@ -144,7 +144,7 @@ export function initChat(renderAll) {
   document.getElementById('btnSendChat').addEventListener('click', sendChat);
   document.getElementById('chatInput').addEventListener('input', syncComposerActionBtn);
   document.getElementById('chatInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+    if (!e.isComposing && e.keyCode !== 229 && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
   });
 
   // Quick mic dictation button inside pill composer

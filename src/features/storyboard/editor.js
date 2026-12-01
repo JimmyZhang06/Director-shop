@@ -340,7 +340,7 @@ export function initEditor(renderAll) {
   }
   document.getElementById('btnSendCopilot').addEventListener('click', () => sendCopilot());
   document.getElementById('copilotInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); sendCopilot(); }
+    if (!e.isComposing && e.keyCode !== 229 && e.key === 'Enter') { e.preventDefault(); sendCopilot(); }
   });
   document.querySelectorAll('.copilot-chip').forEach(btn => {
     btn.addEventListener('click', () => sendCopilot(btn.dataset.copilotCmd));
