@@ -1,5 +1,5 @@
 import dock from '../features/panels/dock.html?raw';
-import sheet from '../features/panels/sheet.html?raw';
+import toolPage from '../features/panels/page.html?raw';
 import chat from '../features/chat/view.html?raw';
 import storyboard from '../features/storyboard/view.html?raw';
 import production from '../features/production/view.html?raw';
@@ -34,9 +34,9 @@ export function mountShell(root) {
       ${chat}
       ${storyboard}
       ${production}
+      ${toolPage}
       ${dock}
     </div>
-    ${sheet}
     ${voice}
     ${confirmation}
     <div id="toastBox" class="fixed bottom-5 right-5 z-50 space-y-2 pointer-events-none"></div>

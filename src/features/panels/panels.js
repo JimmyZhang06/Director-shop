@@ -4,25 +4,56 @@ import { SKY_MODES } from '../../data/presets.js';
 import { state } from '../../app/state.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
 import { renderIcons } from '../../shared/icons.js';
+import { getShotRanges, pushVersion } from '../storyboard/model.js';
 
 let perfChartInstance = null;
 
-function openBubble(key, renderAll) {
-  if (state.activeBubble === key) {
-    closeBubbleSheet();
-    return;
+const toolTitles = {
+  memory: '商家记忆',
+  reference: '参考片拆解',
+  library: '素材与配方',
+  performance: '表现复盘',
+  profile: '小店档案',
+  sky: '天光氛围'
+};
+
+function syncToolPage(renderAll, stopPlayback) {
+  const key = location.hash.match(/^#\/tools\/([a-z]+)$/)?.[1];
+  state.activeBubble = Object.hasOwn(toolTitles, key) ? key : null;
+  const page = document.getElementById('toolPage');
+  page.hidden = !state.activeBubble;
+  if (perfChartInstance) {
+    perfChartInstance.destroy();
+    perfChartInstance = null;
   }
-  state.activeBubble = key;
-  document.getElementById('bubbleSheetBackdrop').classList.remove('hidden');
-  renderBubbleDockState();
-  renderBubbleSheet(renderAll);
-  renderIcons();
+  if (state.activeBubble) {
+    stopPlayback?.();
+    page.scrollTop = 0;
+    renderToolPage(renderAll);
+  }
+  renderAll();
+  if (state.activeBubble) document.getElementById('toolTitle').focus({ preventScroll: true });
 }
 
-function closeBubbleSheet() {
-  state.activeBubble = null;
-  document.getElementById('bubbleSheetBackdrop').classList.add('hidden');
-  renderBubbleDockState();
+export function leaveToolPage(renderAll) {
+  if (state.activeBubble) history.pushState(null, '', location.pathname + location.search);
+  syncToolPage(renderAll);
+}
+
+function applyRecipe(renderAll) {
+  const durations = [4, 3, 4, 4];
+  const movements = ['慢慢推进', '温柔定格', '柔和横移', '轻轻拉远'];
+  const previews = ['kb-push', 'kb-static', 'kb-pan', 'kb-pull'];
+  state.shots.slice(0, durations.length).forEach((shot, index) => {
+    shot.duration = durations[index];
+    shot.cameraMotion = movements[index];
+    shot.kbClass = previews[index];
+  });
+  pushVersion('Morning Light Film');
+  state.activeShotId = state.shots[0].id;
+  state.stage = 'editor';
+  leaveToolPage(renderAll);
+  showToast('已应用配方节奏，并保存为新分镜版本');
 }
 
 export function renderBubbleDockState() {
@@ -30,8 +61,10 @@ export function renderBubbleDockState() {
   document.getElementById('bubbleMemoryCount').textContent = String(enabledCount);
 
   document.querySelectorAll('.bubble-btn').forEach(btn => {
-    if (btn.dataset.bubble === state.activeBubble) btn.classList.add('float-bubble-active');
-    else btn.classList.remove('float-bubble-active');
+    const active = btn.dataset.bubble === state.activeBubble;
+    btn.classList.toggle('float-bubble-active', active);
+    if (active) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
   });
 
   const skyObj = SKY_MODES[state.skyIndex];
@@ -40,39 +73,73 @@ export function renderBubbleDockState() {
   document.getElementById('skyBubbleTip').textContent = `天光 · ${skyObj.label}`;
 }
 
-function renderBubbleSheet(renderAll) {
-  const eyebrow = document.getElementById('sheetEyebrow');
-  const title = document.getElementById('sheetTitle');
-  const body = document.getElementById('sheetBody');
+function renderToolPage(renderAll) {
+  const body = document.getElementById('toolBody');
   const key = state.activeBubble;
+  document.getElementById('toolTitle').textContent = toolTitles[key];
+  body.dataset.tool = key;
 
   if (key === 'memory') {
-    eyebrow.textContent = 'CONTEXT USED · MERCHANT MEMORY';
-    title.textContent = '本次引用的商家记忆';
     body.innerHTML = `
       <p class="text-xs text-ink-secondary leading-relaxed">导演会自动结合以下小店资料进行创作。你可以随时移除或恢复任意一项，让生成结果始终贴合你的店面气质。</p>
-      <div class="space-y-3">
+      <div class="grid gap-3 md:grid-cols-2">
         ${state.contextItems.map(item => `
           <div class="bg-white/75 border ${item.enabled ? 'border-ink-primary/10' : 'border-ink-primary/5 opacity-55'} rounded-2xl p-4 transition-all">
             <div class="flex items-center justify-between gap-2 mb-1.5">
               <span class="font-mono text-[10px] text-warm-accent">${escapeHtml(item.type)}</span>
-              <button data-toggle-ctx="${item.id}" class="text-[11px] px-2.5 py-0.5 rounded-full border border-ink-primary/12 bg-white hover:border-warm-accent text-ink-primary transition-colors">
+              <button data-toggle-ctx="${escapeHtml(item.id)}" class="text-[11px] px-2.5 py-0.5 rounded-full border border-ink-primary/12 bg-white hover:border-warm-accent text-ink-primary transition-colors">
                 ${item.enabled ? '✓ 已引用' : '已移除'}
               </button>
             </div>
-            <div class="text-sm font-medium text-ink-primary">${escapeHtml(item.title)}</div>
+            <button type="button" data-edit-memory="${escapeHtml(item.id)}" class="text-left text-sm font-medium text-ink-primary hover:underline">${escapeHtml(item.title)}</button>
             <p class="text-xs text-ink-secondary mt-1 leading-relaxed">${escapeHtml(item.detail)}</p>
           </div>
         `).join('')}
       </div>
+      <form id="memoryForm" class="space-y-3 rounded-2xl bg-white/75 p-4">
+        <h2 id="memoryFormTitle" class="font-medium">新增记忆</h2>
+        <label class="block text-sm">标题<input name="title" required class="tool-input mt-1"></label>
+        <label class="block text-sm">内容<textarea name="detail" required rows="3" class="tool-input mt-1"></textarea></label>
+        <div class="flex flex-wrap gap-2">
+          <button type="submit" class="voice-orb rounded-full px-4 py-2 text-sm text-white">保存记忆</button>
+          <button type="reset" class="floating-pill px-4 py-2 text-sm">清空表单</button>
+        </div>
+      </form>
     `;
+    const form = document.getElementById('memoryForm');
+    let editingId = null;
+    body.querySelectorAll('[data-edit-memory]').forEach(button => button.addEventListener('click', () => {
+      const item = state.contextItems.find(entry => entry.id === button.dataset.editMemory);
+      editingId = item.id;
+      document.getElementById('memoryFormTitle').textContent = '编辑记忆';
+      form.elements.namedItem('title').value = item.title;
+      form.elements.namedItem('detail').value = item.detail;
+      form.elements.namedItem('title').focus();
+    }));
+    form.addEventListener('reset', () => {
+      editingId = null;
+      document.getElementById('memoryFormTitle').textContent = '新增记忆';
+    });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const title = data.get('title').trim();
+      const detail = data.get('detail').trim();
+      if (!title || !detail) return;
+      const item = state.contextItems.find(entry => entry.id === editingId);
+      if (item) Object.assign(item, { title, detail });
+      else state.contextItems.push({ id: crypto.randomUUID(), title, detail, type: '商家记忆', enabled: true });
+      renderBubbleDockState();
+      renderToolPage(renderAll);
+      showToast('已保存商家记忆');
+    });
     body.querySelectorAll('[data-toggle-ctx]').forEach(btn => {
       btn.addEventListener('click', () => {
         const it = state.contextItems.find(x => x.id === btn.dataset.toggleCtx);
         if (it) {
           it.enabled = !it.enabled;
           renderBubbleDockState();
-          renderBubbleSheet(renderAll);
+          renderToolPage(renderAll);
           showToast(it.enabled ? `已恢复引用：${it.title}` : `已移除引用：${it.title}`);
         }
       });
@@ -80,18 +147,16 @@ function renderBubbleSheet(renderAll) {
   }
 
   else if (key === 'reference') {
-    eyebrow.textContent = 'REFERENCE ANALYSIS · SHOT OBSERVATION';
-    title.textContent = '参考视频拆解与导演配方';
     body.innerHTML = `
-      <p class="text-xs text-ink-secondary leading-relaxed">将参考视频拆解为镜头证据帧，并严格区分「直接观察」与「模型推断」，提炼成可复用的 Director Recipe。</p>
-      <div class="space-y-3">
+      <p class="text-xs text-ink-secondary leading-relaxed">查看示例参考片的关键帧、镜头观察与运镜推断，并复用提炼出的导演配方。</p>
+      <div class="grid gap-3 lg:grid-cols-2">
         <div class="bg-white/75 border border-ink-primary/10 rounded-2xl p-4 space-y-2.5">
           <div class="flex items-center justify-between font-mono text-[10px]">
             <span class="text-warm-accent">SHOT 01 · 00:00–00:04 · HOOK</span>
             <span class="text-warm-sage">置信度 0.92</span>
           </div>
           <div class="flex gap-3">
-            <img src="${ASSETS.cafe}" alt="证据帧1" class="w-16 h-20 object-cover rounded-xl shrink-0" />
+            <img src="${ASSETS.cafe}" alt="证据帧1" class="w-20 sm:w-28 aspect-[4/5] object-cover rounded-xl shrink-0" />
             <div class="text-xs space-y-1.5">
               <div><span class="font-medium text-ink-primary">直接观察：</span><span class="text-ink-secondary">清晨窗边侧光；木桌居中构图；热气在逆光中清晰可见。</span></div>
               <div><span class="font-medium text-ink-primary">模型推断：</span><span class="text-ink-secondary">可能使用缓慢推进运镜增强沉浸感（焦段不可由抽帧断言）。</span></div>
@@ -104,7 +169,7 @@ function renderBubbleSheet(renderAll) {
             <span class="text-warm-sage">置信度 0.89</span>
           </div>
           <div class="flex gap-3">
-            <img src="${ASSETS.florist}" alt="证据帧2" class="w-16 h-20 object-cover rounded-xl shrink-0" />
+            <img src="${ASSETS.florist}" alt="证据帧2" class="w-20 sm:w-28 aspect-[4/5] object-cover rounded-xl shrink-0" />
             <div class="text-xs space-y-1.5">
               <div><span class="font-medium text-ink-primary">直接观察：</span><span class="text-ink-secondary">浅蓝与暖杏墙面光影对比；低饱和度、留白充足。</span></div>
               <div><span class="font-medium text-ink-primary">模型推断：</span><span class="text-ink-secondary">节奏克制舒缓，适合小店日常氛围短片。</span></div>
@@ -118,17 +183,10 @@ function renderBubbleSheet(renderAll) {
         <button id="btnApplyRecipeSheet" class="w-full py-2.5 rounded-full voice-orb text-white text-xs font-medium">应用此配方并去分镜编辑器查看</button>
       </div>
     `;
-    document.getElementById('btnApplyRecipeSheet').addEventListener('click', () => {
-      closeBubbleSheet();
-      state.stage = 'editor';
-      renderAll();
-      showToast('已套用 Morning Light Film v1.2 导演配方');
-    });
+    document.getElementById('btnApplyRecipeSheet').addEventListener('click', () => applyRecipe(renderAll));
   }
 
   else if (key === 'library') {
-    eyebrow.textContent = 'MERCHANT LIBRARY';
-    title.textContent = '素材与导演配方库';
     const items = [
       { type: 'shop', tag: '实拍/参考', title: '清晨窗边手冲咖啡', meta: 'Rights: Approved', img: ASSETS.cafe },
       { type: 'shop', tag: '实拍/参考', title: '纱帘白洋桔梗花束', meta: 'Rights: Approved', img: ASSETS.florist },
@@ -144,9 +202,9 @@ function renderBubbleSheet(renderAll) {
           <button data-lib-f="${k}" class="px-3 py-1 rounded-full text-xs border transition-colors ${state.libraryFilter === k ? 'bg-ink-primary text-white border-ink-primary' : 'bg-white/75 border-ink-primary/10 text-ink-secondary hover:text-ink-primary'}">${lbl}</button>
         `).join('')}
       </div>
-      <div class="grid grid-cols-2 gap-3.5">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         ${filtered.map(it => it.isRecipe ? `
-          <div class="col-span-2 bg-white/80 border border-ink-primary/10 rounded-2xl p-4 flex items-center justify-between gap-3">
+          <div class="col-span-full bg-white/80 border border-ink-primary/10 rounded-2xl p-4 flex items-center justify-between gap-3">
             <div>
               <div class="font-mono text-[10px] text-warm-sage">${escapeHtml(it.tag)}</div>
               <div class="font-serif text-sm text-ink-primary mt-0.5">${escapeHtml(it.title)}</div>
@@ -163,25 +221,34 @@ function renderBubbleSheet(renderAll) {
               <div class="font-mono text-[9px] text-warm-accent">${escapeHtml(it.tag)}</div>
               <div class="text-xs font-medium text-ink-primary mt-0.5 truncate">${escapeHtml(it.title)}</div>
               <div class="text-[10px] text-ink-muted mt-0.5">${escapeHtml(it.meta)}</div>
+              <button type="button" data-use-asset="${items.indexOf(it)}" class="mt-3 rounded-full bg-ink-primary px-3 py-1.5 text-xs text-white">用于当前镜头</button>
             </div>
           </div>
         `).join('')}
       </div>
     `;
     body.querySelectorAll('[data-lib-f]').forEach(b => {
-      b.addEventListener('click', () => { state.libraryFilter = b.dataset.libF; renderBubbleSheet(renderAll); });
+      b.addEventListener('click', () => { state.libraryFilter = b.dataset.libF; renderToolPage(renderAll); });
     });
+    body.querySelectorAll('[data-use-asset]').forEach(button => button.addEventListener('click', () => {
+      const shot = state.shots.find(item => item.id === state.activeShotId);
+      if (!shot) return;
+      shot.altImage = shot.image;
+      shot.image = items[Number(button.dataset.useAsset)].img;
+      pushVersion('替换镜头素材');
+      state.stage = 'editor';
+      leaveToolPage(renderAll);
+      showToast('已替换当前镜头的素材');
+    }));
     body.querySelectorAll('[data-use-recipe]').forEach(b => {
-      b.addEventListener('click', () => { closeBubbleSheet(); state.stage = 'editor'; renderAll(); showToast('已载入配方至当前分镜'); });
+      b.addEventListener('click', () => applyRecipe(renderAll));
     });
   }
 
   else if (key === 'performance') {
-    eyebrow.textContent = 'PERFORMANCE INSIGHTS · SYNTHETIC DEMO DATA';
-    title.textContent = '表现复盘与留存归因';
     body.innerHTML = `
       <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/80 border border-ink-primary/10 text-[10px] font-mono text-ink-secondary">
-        <span>模拟演示数据 (Synthetic Demo Data) · CSV 导入示例</span>
+        <span>模拟演示数据</span>
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div class="bg-white/75 rounded-2xl p-3.5 border border-ink-primary/8">
@@ -195,7 +262,7 @@ function renderBubbleSheet(renderAll) {
       </div>
       <div class="bg-white/80 rounded-2xl p-4 border border-ink-primary/8">
         <div class="text-xs font-medium text-ink-primary mb-3">逐秒观众留存曲线 (点击节点查看对应镜头)</div>
-        <div class="relative h-48">
+        <div class="relative h-56 lg:h-80">
           <canvas id="perfBubbleChart"></canvas>
         </div>
       </div>
@@ -206,12 +273,12 @@ function renderBubbleSheet(renderAll) {
       </div>
     `;
     document.getElementById('btnPerfToEditor').addEventListener('click', () => {
-      closeBubbleSheet();
       state.stage = 'editor';
+      state.activeShotId = state.shots[0].id;
       state.copilotMessages.push({ role: 'director', text: '已带入复盘假设：建议测试将第 1 镜缩短至 3 秒让主角细节更早出现。需要我直接帮你调整吗？' });
-      renderAll();
+      leaveToolPage(renderAll);
     });
-    setTimeout(() => {
+    {
       const cv = document.getElementById('perfBubbleChart');
       if (!cv) return;
       if (perfChartInstance) perfChartInstance.destroy();
@@ -232,6 +299,16 @@ function renderBubbleSheet(renderAll) {
           }]
         },
         options: {
+          onClick: (_, points) => {
+            if (!points.length) return;
+            const seconds = points[0].index * 3;
+            const ranges = getShotRanges();
+            const shot = ranges.find(item => seconds < item.end) ?? ranges.at(-1);
+            if (!shot) return;
+            state.activeShotId = shot.id;
+            state.stage = 'editor';
+            leaveToolPage(renderAll);
+          },
           responsive: true,
           maintainAspectRatio: false,
           plugins: { legend: { display: false } },
@@ -241,14 +318,13 @@ function renderBubbleSheet(renderAll) {
           }
         }
       });
-    }, 40);
+    }
   }
 
   else if (key === 'profile') {
-    eyebrow.textContent = 'STORE PROFILE & BUDGET';
-    title.textContent = '我的小店档案与预算';
     body.innerHTML = `
-      <div class="space-y-4 text-xs">
+      <div class="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div class="space-y-4 text-sm">
         <div>
           <label class="block text-ink-secondary mb-1.5">小店名称</label>
           <input id="shopNameInput" type="text" value="${escapeHtml(state.shopName)}" class="w-full bg-white/85 border border-ink-primary/10 rounded-xl px-3.5 py-2.5 text-ink-primary outline-none focus:border-warm-accent" />
@@ -270,13 +346,6 @@ function renderBubbleSheet(renderAll) {
           <div class="h-full bg-warm-accent transition-all" style="width:${Math.min(100, state.budgetUsed)}%"></div>
         </div>
       </div>
-      <div class="space-y-2">
-        <div class="text-xs text-ink-secondary">天光背景主题</div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          ${SKY_MODES.map((m, idx) => `
-            <button data-pick-sky-idx="${idx}" class="py-2 rounded-xl border text-xs transition-all ${state.skyIndex === idx ? 'bg-ink-primary text-white border-ink-primary' : 'bg-white/75 border-ink-primary/10 text-ink-primary'}">${m.label}</button>
-          `).join('')}
-        </div>
       </div>
     `;
     document.getElementById('btnSaveShop').addEventListener('click', () => {
@@ -285,32 +354,56 @@ function renderBubbleSheet(renderAll) {
       state.shopAvoid = document.getElementById('shopAvoidInput').value.trim();
       state.contextItems[0].title = `${state.shopName} · 品牌调性`;
       state.contextItems[0].detail = state.shopTone;
-      closeBubbleSheet();
       renderAll();
       showToast(`已记住「${state.shopName}」的风格偏好`);
     });
-    body.querySelectorAll('[data-pick-sky-idx]').forEach(b => {
-      b.addEventListener('click', () => {
-        state.skyIndex = parseInt(b.dataset.pickSkyIdx, 10);
-        renderBubbleDockState();
-        renderBubbleSheet(renderAll);
-      });
+  }
+
+  else if (key === 'sky') {
+    body.innerHTML = `
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        ${SKY_MODES.map((mode, index) => `
+          <button data-sky-choice="${index}" aria-pressed="${index === state.skyIndex}" class="sky-choice rounded-2xl bg-white p-3 text-left text-sm">
+            <span class="block aspect-video rounded-xl mb-3" style="background:${mode.grad}"></span>
+            ${mode.label}
+          </button>
+        `).join('')}
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <button id="applySky" class="voice-orb rounded-full px-5 py-2 text-sm text-white">应用主题</button>
+        <button id="resetSky" class="floating-pill px-5 py-2 text-sm">恢复默认</button>
+      </div>
+    `;
+    let selected = state.skyIndex;
+    const choices = body.querySelectorAll('[data-sky-choice]');
+    choices.forEach(button => button.addEventListener('click', () => {
+      selected = Number(button.dataset.skyChoice);
+      choices.forEach((choice, index) => choice.setAttribute('aria-pressed', String(index === selected)));
+    }));
+    document.getElementById('applySky').addEventListener('click', () => {
+      state.skyIndex = selected;
+      renderBubbleDockState();
+      showToast(`已应用${SKY_MODES[selected].label}主题`);
+    });
+    document.getElementById('resetSky').addEventListener('click', () => {
+      state.skyIndex = 0;
+      renderBubbleDockState();
+      renderToolPage(renderAll);
     });
   }
 }
 
-export function initPanels(renderAll) {
+export function initPanels(renderAll, stopPlayback) {
+  const sync = () => syncToolPage(renderAll, stopPlayback);
   document.querySelectorAll('.bubble-btn, .bubble-trigger').forEach(btn => {
-    btn.addEventListener('click', () => openBubble(btn.dataset.bubble, renderAll));
+    btn.addEventListener('click', () => {
+      const hash = `#/tools/${btn.dataset.bubble}`;
+      if (location.hash === hash) return;
+      history.pushState(null, '', hash);
+      sync();
+    });
   });
-  document.getElementById('btnCloseBubbleSheet').addEventListener('click', closeBubbleSheet);
-  document.getElementById('bubbleSheetBackdrop').addEventListener('click', e => {
-    if (e.target.id === 'bubbleSheetBackdrop') closeBubbleSheet();
-  });
-
-  document.getElementById('btnCycleSkyBubble').addEventListener('click', () => {
-    state.skyIndex = (state.skyIndex + 1) % SKY_MODES.length;
-    renderBubbleDockState();
-    showToast(`已切换天光：${SKY_MODES[state.skyIndex].label}`);
-  });
+  document.getElementById('btnReturnToStage').addEventListener('click', () => leaveToolPage(renderAll));
+  window.addEventListener('popstate', sync);
+  sync();
 }

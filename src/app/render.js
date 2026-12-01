@@ -11,12 +11,12 @@ export function renderAll() {
 
   ['chat', 'editor', 'production'].forEach(st => {
     const el = document.getElementById(`stage-${st}`);
-    if (st === state.stage) { el.classList.remove('hidden'); el.classList.add('flex'); }
+    if (!state.activeBubble && st === state.stage) { el.classList.remove('hidden'); el.classList.add('flex'); }
     else { el.classList.add('hidden'); el.classList.remove('flex'); }
   });
 
   document.querySelectorAll('.stage-btn').forEach(btn => {
-    const active = btn.dataset.stage === state.stage;
+    const active = !state.activeBubble && btn.dataset.stage === state.stage;
     btn.className = `stage-btn px-4 py-1.5 rounded-full text-xs transition-all ${
       active ? 'bg-ink-primary text-white font-medium shadow-sm' : 'text-ink-secondary hover:text-ink-primary'
     }`;
@@ -30,8 +30,8 @@ export function renderAll() {
     }`;
   });
 
-  if (state.stage === 'chat') renderChat(renderAll);
-  if (state.stage === 'editor') renderEditor();
-  if (state.stage === 'production') renderProduction();
+  if (!state.activeBubble && state.stage === 'chat') renderChat(renderAll);
+  if (!state.activeBubble && state.stage === 'editor') renderEditor();
+  if (!state.activeBubble && state.stage === 'production') renderProduction();
   renderIcons();
 }

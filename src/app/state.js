@@ -3,7 +3,7 @@ import { PRESETS } from '../data/presets.js';
 export const state = {
   skyIndex: 0,
   stage: 'chat', // chat | editor | production
-  activeBubble: null, // null | memory | reference | library | performance | profile
+  activeBubble: null,
   libraryFilter: 'all',
   presetKey: 'cafe',
   shopName: '拾光咖啡小店',
