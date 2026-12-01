@@ -21,30 +21,80 @@ html, body {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  transition: background 0.9s ease;
+
 }
-body[data-sky="dawn"] .sky-backdrop {
+body:is([data-sky="dawn"], [data-sky="auto"]) .sky-backdrop {
   background:
     radial-gradient(ellipse 85% 55% at 50% 0%, rgba(173, 212, 245, 0.72) 0%, transparent 65%),
     radial-gradient(ellipse 90% 55% at 50% 100%, rgba(247, 198, 152, 0.68) 0%, transparent 68%),
     linear-gradient(180deg, #C9E1F6 0%, #E1EDF8 24%, #F4F3F1 50%, #F9E5D1 79%, #F4CCA6 100%);
 }
-body[data-sky="morning"] .sky-backdrop {
+body[data-sky="morning"] .sky-backdrop,
+.sky-cycle-layer[data-sky-layer="morning"] {
   background:
     radial-gradient(ellipse 80% 50% at 50% 0%, rgba(132, 187, 248, 0.72) 0%, transparent 65%),
     radial-gradient(ellipse 85% 55% at 50% 100%, rgba(164, 199, 246, 0.65) 0%, transparent 70%),
     linear-gradient(180deg, #9CC8F8 0%, #C0DCFA 32%, #E3EFFB 62%, #BDD6F6 100%);
 }
-body[data-sky="afternoon"] .sky-backdrop {
+body[data-sky="afternoon"] .sky-backdrop,
+.sky-cycle-layer[data-sky-layer="afternoon"] {
   background:
     radial-gradient(ellipse 85% 50% at 15% 48%, rgba(242, 148, 108, 0.48) 0%, transparent 60%),
     radial-gradient(ellipse 85% 50% at 88% 46%, rgba(244, 155, 114, 0.48) 0%, transparent 60%),
     linear-gradient(180deg, #B0B5D6 0%, #D8D1CE 28%, #F4C4AE 55%, #E7D4E0 80%, #F5F1EC 100%);
 }
-body[data-sky="evening"] .sky-backdrop {
+body[data-sky="evening"] .sky-backdrop,
+.sky-cycle-layer[data-sky-layer="evening"] {
   background:
     radial-gradient(ellipse 85% 55% at 50% 15%, rgba(120, 122, 206, 0.58) 0%, transparent 68%),
     linear-gradient(180deg, #9E94CE 0%, #7C8BD2 34%, #A9BEE8 68%, #EEF1F4 100%);
+}
+
+.sky-cycle-layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+body[data-sky="auto"] .sky-cycle-layer {
+  animation: var(--sky-animation) 80s ease-in-out infinite;
+}
+
+.sky-cycle-layer[data-sky-layer="morning"] {
+  --sky-animation: sky-morning;
+}
+
+.sky-cycle-layer[data-sky-layer="afternoon"] {
+  --sky-animation: sky-afternoon;
+}
+
+.sky-cycle-layer[data-sky-layer="evening"] {
+  --sky-animation: sky-evening;
+}
+
+@keyframes sky-morning {
+  0%, 16%, 56%, 100% { opacity: 0; }
+  26%, 51% { opacity: 1; }
+}
+
+@keyframes sky-afternoon {
+  0%, 40%, 80%, 100% { opacity: 0; }
+  50%, 75% { opacity: 1; }
+}
+
+@keyframes sky-evening {
+  0%, 64%, 100% { opacity: 0; }
+  74%, 88% { opacity: 1; }
+}
+
+.sky-auto-swatch {
+  background: linear-gradient(135deg, #b8d8f5, #f5c8a4 48%, #968bc8);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-sky="auto"] .sky-cycle-layer {
+    animation: none;
+  }
 }
 
 .sky-grain {

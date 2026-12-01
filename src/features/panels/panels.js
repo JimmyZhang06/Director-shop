@@ -369,9 +369,19 @@ function renderToolPage(renderAll) {
     body.innerHTML = `
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         ${SKY_MODES.map((mode, index) => `
-          <button data-sky-choice="${index}" aria-pressed="${index === state.skyIndex}" class="sky-choice rounded-2xl bg-white p-3 text-left text-sm">
-            <span class="block aspect-video rounded-xl mb-3" style="background:${mode.grad}"></span>
-            ${mode.label}
+          <button data-sky-choice="${index}" aria-pressed="${index === state.skyIndex}" class="sky-choice rounded-2xl bg-white p-3 text-left text-sm ${mode.key === 'auto' ? 'col-span-full' : ''}">
+            ${mode.key === 'auto' ? `
+              <span class="flex items-center gap-3">
+                <span aria-hidden="true" class="sky-auto-swatch block h-11 w-16 shrink-0 rounded-xl"></span>
+                <span>
+                  <span class="block font-medium">自动循环</span>
+                  <span class="mt-0.5 block text-xs text-ink-secondary">四种天光缓慢交替，暮色渐回清晨</span>
+                </span>
+              </span>
+            ` : `
+              <span class="block aspect-video rounded-xl mb-3" style="background:${mode.grad}"></span>
+              ${mode.label}
+            `}
           </button>
         `).join('')}
       </div>
@@ -389,7 +399,7 @@ function renderToolPage(renderAll) {
     document.getElementById('applySky').addEventListener('click', () => {
       state.skyIndex = selected;
       renderBubbleDockState();
-      showToast(`已应用${SKY_MODES[selected].label}主题`);
+      showToast(SKY_MODES[selected].key === 'auto' ? '已开启天光自动循环' : `已应用${SKY_MODES[selected].label}主题`);
     });
     document.getElementById('resetSky').addEventListener('click', () => {
       state.skyIndex = 0;

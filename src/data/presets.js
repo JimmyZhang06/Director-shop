@@ -4,7 +4,8 @@ export const SKY_MODES = [
   { key: 'dawn', label: '清晨', grad: 'linear-gradient(180deg, #B8D8F5, #F6CEA8)' },
   { key: 'morning', label: '晴晨', grad: 'linear-gradient(180deg, #8EC0F7, #CFE4FA)' },
   { key: 'afternoon', label: '午后', grad: 'linear-gradient(180deg, #B6B9D8, #F3A580)' },
-  { key: 'evening', label: '暮色', grad: 'linear-gradient(180deg, #8A85CE, #B4C8EB)' }
+  { key: 'evening', label: '暮色', grad: 'linear-gradient(180deg, #8A85CE, #B4C8EB)' },
+  { key: 'auto', label: '自动循环', grad: 'linear-gradient(145deg, #b8d8f5 0%, #f5c8a4 48%, #968bc8 100%)' }
 ];
 
 export const PRESETS = {
