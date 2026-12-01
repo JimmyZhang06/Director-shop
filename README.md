@@ -96,7 +96,7 @@ DIRECTOR 是面向小店经营者的短视频创作工作台。用户可以从�
 
 从账号菜单打开云端项目，在工作空间内创建项目、打开已有项目或保存当前分镜。
 
-![工作台中的云端项目对话框](docs/screenshots/cloud-projects.jpg)
+![工作台中的云端项目对话框](docs/screenshots/cloud-projects-light.jpg)
 
 ### AI 镜头生成
 
