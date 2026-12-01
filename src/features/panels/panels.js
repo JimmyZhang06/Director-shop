@@ -74,6 +74,8 @@ export function renderBubbleDockState() {
 
   const skyObj = SKY_MODES[state.skyIndex];
   document.body.setAttribute('data-sky', skyObj.key);
+  const themeColor = getComputedStyle(document.body).getPropertyValue('--sky-status-color').trim();
+  if (themeColor) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColor);
   document.getElementById('skyBubbleOrb').style.background = skyObj.grad;
   document.getElementById('skyBubbleTip').textContent = `天光 · ${skyObj.label}`;
 }

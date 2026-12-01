@@ -86,3 +86,12 @@ body:has(.startup-screen) { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   .startup-light { animation: none; }
 }
+
+body {
+  --sky-status-color: #b5d6f5;
+  background-color: var(--sky-status-color);
+}
+
+body[data-sky="morning"] { --sky-status-color: #90bdf8; }
+body[data-sky="afternoon"] { --sky-status-color: #b0b5d6; }
+body[data-sky="evening"] { --sky-status-color: #8e8bd1; }

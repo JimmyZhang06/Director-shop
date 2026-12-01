@@ -17,9 +17,13 @@ export function mountShell(root) {
     <div class="app-shell relative z-10 flex flex-col overflow-hidden">
 
       <header class="app-header lg:h-16 shrink-0 px-4 lg:px-10 flex items-center justify-between gap-3">
-        <button id="btnBrandHome" class="floating-pill brand-pill flex items-center gap-2.5">
+        <button id="btnBrandHome" class="floating-pill brand-pill hidden items-center gap-2.5 lg:flex">
           <span class="font-serif tracking-[0.26em] text-[15px] text-ink-primary font-normal">DIRECTOR</span>
           <span class="hidden sm:inline-block text-[11px] text-ink-secondary/80 font-light">小店导演</span>
+        </button>
+
+        <button id="btnMobileTools" type="button" class="mobile-tools-trigger floating-pill lg:hidden" aria-label="快捷工具" aria-controls="floatingBubbleDock" aria-expanded="false">
+          <span>DIRECTOR</span><span class="mobile-tools-chevron" aria-hidden="true"></span>
         </button>
 
         <!-- 3-Step Core Flow -->
@@ -41,6 +45,7 @@ export function mountShell(root) {
       ${storyboard}
       ${production}
       ${toolPage}
+      <div id="mobileToolsBackdrop" class="mobile-tools-backdrop" hidden aria-hidden="true"></div>
       ${dock}
     </div>
     ${voice}

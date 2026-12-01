@@ -10,6 +10,7 @@ import { initVoice } from './features/voice/voice.js';
 import './styles/main.css';
 import { mountShell } from './app/shell.js';
 import { initCustomSelects } from './shared/select.js';
+import { initMobileTools } from './features/panels/mobile-tools.js';
 import { initMobileKeyboard } from './app/mobile-keyboard.js';
 import { initAccount } from './features/auth/account.js';
 import { canLeaveCloudProject, initCloudProjects } from './features/projects/cloud.js';
@@ -62,5 +63,6 @@ if (['/admin', '/admin/'].includes(window.location.pathname)) {
 
   loadPreset('cafe');
   initPanels(renderAll, stopPlayback);
+  initMobileTools();
   initCustomSelects(document.getElementById('app'));
 }
