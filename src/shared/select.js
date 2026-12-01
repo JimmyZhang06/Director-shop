@@ -141,6 +141,11 @@ export function initCustomSelects(root) {
       });
       button.addEventListener('keydown', event => handleKeys(event, select, button));
       select.addEventListener('change', () => enhance(select));
+      select.addEventListener('invalid', event => {
+        event.preventDefault();
+        button.focus();
+        open(select, button);
+      });
       select.classList.add('select-source');
       select.tabIndex = -1;
       select.setAttribute('aria-hidden', 'true');

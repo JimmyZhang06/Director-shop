@@ -6,14 +6,17 @@ import production from '../features/production/view.html?raw';
 import confirmation from '../features/production/confirmation.html?raw';
 import voice from '../features/voice/view.html?raw';
 
-export function mountShell(root) {
-  root.innerHTML = `
+export const skyBackground = `
     <div class="sky-backdrop" aria-hidden="true">
       <div class="sky-cycle-layer" data-sky-layer="morning"></div>
       <div class="sky-cycle-layer" data-sky-layer="afternoon"></div>
       <div class="sky-cycle-layer" data-sky-layer="evening"></div>
     </div>
-    <div class="sky-grain" aria-hidden="true"></div>
+    <div class="sky-grain" aria-hidden="true"></div>`;
+
+export function mountShell(root) {
+  root.innerHTML = `
+    ${skyBackground}
     <div class="app-shell relative z-10 flex flex-col overflow-hidden">
 
       <header class="app-header lg:h-16 shrink-0 px-4 lg:px-10 flex items-center justify-between gap-3">

@@ -1,3 +1,5 @@
+import { skyBackground } from '../../app/shell.js';
+import { initCustomSelects } from '../../shared/select.js';
 import { admin } from '../../services/admin-api.js';
 
 const capabilities = {
@@ -13,8 +15,8 @@ const roles = {
 };
 const kinds = { mock: 'Mock · 开发测试', openai_compatible: 'OpenAI 兼容', fal_video: 'fal · Kling 视频' };
 
-const inputStyle = 'w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm';
-const buttonStyle = 'rounded-lg border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800 disabled:opacity-50';
+const inputStyle = 'tool-input min-w-0 bg-white/85 text-base sm:text-sm';
+const buttonStyle = 'floating-pill min-h-11 w-fit max-w-full px-4 py-2 text-sm text-ink-primary disabled:opacity-50';
 
 function node(tag, content, className = '') {
   const element = document.createElement(tag);
@@ -24,9 +26,10 @@ function node(tag, content, className = '') {
 }
 
 function field(form, name, title, options = {}) {
-  const label = node('label', title, 'grid content-start gap-1 text-sm text-zinc-300');
+  const label = node('label', title, 'grid min-w-0 content-start gap-1.5 text-sm text-ink-secondary');
   const control = node(options.choices ? 'select' : 'input', '', inputStyle);
   control.name = name;
+  if (options.choices) control.setAttribute('aria-label', title);
   if (options.choices) {
     for (const [value, text] of Object.entries(options.choices)) {
       control.append(new Option(text, value));
@@ -54,26 +57,33 @@ function enabledField(form, value) {
 }
 
 function action(label, callback, type = 'button') {
-  const button = node('button', label, buttonStyle);
+  const button = node('button', label, type === 'submit'
+    ? 'voice-orb min-h-11 w-fit self-end rounded-full px-5 py-2 text-sm text-white disabled:opacity-50' : buttonStyle);
   button.type = type;
   if (callback) button.addEventListener('click', callback);
   return button;
 }
 
 export async function mountAdmin(root) {
-  root.className = 'min-h-screen overflow-auto bg-zinc-950 text-zinc-100';
+  root.className = 'admin-workspace min-h-screen text-ink-primary';
   document.title = 'DIRECTOR · 管理后台';
   root.innerHTML = `
-    <main class="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:px-8">
-      <header class="admin-header flex flex-wrap items-center justify-between gap-4">
-        <h1 class="text-2xl font-semibold">管理后台</h1>
-        <a class="text-sm text-zinc-300 underline" href="/">返回工作台</a>
+    ${skyBackground}
+    <main class="relative z-10 mx-auto flex max-w-6xl flex-col gap-5 px-4 pb-8 sm:px-8">
+      <header class="admin-header grid gap-3">
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <h1 class="font-serif text-2xl sm:text-3xl font-normal">管理后台</h1>
+          <a class="floating-pill inline-flex min-h-11 items-center px-4 text-sm" href="/">返回工作台</a>
+        </div>
+        <nav class="admin-section-nav hidden gap-1.5 overflow-x-auto rounded-full p-1.5" aria-label="管理后台栏目"></nav>
       </header>
-      <p role="status" class="text-sm text-zinc-300">正在检查权限…</p>
-      <div data-content class="grid gap-6"></div>
+      <p role="status" class="admin-status milk-card rounded-2xl px-4 py-3 text-sm text-ink-secondary">正在检查权限…</p>
+      <div data-content class="grid min-w-0 gap-5 lg:grid-cols-2"></div>
     </main>`;
   const status = root.querySelector('[role="status"]');
   const content = root.querySelector('[data-content]');
+  const navigation = root.querySelector('.admin-section-nav');
+  initCustomSelects(root);
   let data;
   let writable;
 
@@ -99,17 +109,25 @@ export async function mountAdmin(root) {
     }
   }
 
-  function section(title) {
-    const panel = node('section', '', 'grid gap-4 rounded-2xl border border-zinc-800 bg-zinc-950 p-5');
-    panel.append(node('h2', title, 'text-lg font-medium'));
+  function section(id, title, wide = false) {
+    const panel = node('section', '', `admin-panel milk-card grid min-w-0 content-start gap-4 rounded-[26px] p-4 sm:p-6 ${wide ? 'lg:col-span-2' : ''}`);
+    panel.id = id;
+    const heading = node('h2', title, 'font-serif text-xl font-normal');
+    heading.id = `${id}-title`;
+    panel.setAttribute('aria-labelledby', heading.id);
+    panel.append(heading);
     content.append(panel);
+
+    const link = node('a', title, 'admin-section-link shrink-0 rounded-full px-3 py-1.5 text-sm');
+    link.href = `#${id}`;
+    navigation.append(link);
     return panel;
   }
 
   function editForm(panel, title, populate, save) {
-    const details = node('details', '', 'rounded-lg border border-zinc-800 p-3');
-    details.append(node('summary', title, 'cursor-pointer text-sm'));
-    const form = node('form', '', 'mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3');
+    const details = node('details', '', 'admin-details rounded-2xl border border-ink-primary/10 bg-white/55 p-3 sm:p-4');
+    details.append(node('summary', title, 'cursor-pointer text-sm font-medium'));
+    const form = node('form', '', 'mt-4 grid min-w-0 gap-3 sm:grid-cols-2');
     const read = populate(form);
     const button = action('保存', null, 'submit');
     form.append(button);
@@ -204,7 +222,10 @@ export async function mountAdmin(root) {
 
   function render() {
     content.replaceChildren();
-    const providersPanel = section('服务商');
+    navigation.replaceChildren();
+    navigation.classList.replace('hidden', 'flex');
+    const providersPanel = section('admin-providers', '服务商');
+    if (!data.providers.length) providersPanel.append(node('p', '暂无服务商', 'text-sm text-ink-secondary'));
     if (writable) providerForm(providersPanel);
     for (const provider of data.providers) {
       const state = provider.enabled ? '已启用' : '已停用';
@@ -221,14 +242,15 @@ export async function mountAdmin(root) {
       }
     }
 
-    const modelsPanel = section('模型');
+    const modelsPanel = section('admin-models', '模型');
+    if (!data.models.length) modelsPanel.append(node('p', '暂无模型', 'text-sm text-ink-secondary'));
     if (writable && data.providers.length) modelForm(modelsPanel);
     for (const model of data.models) {
       modelsPanel.append(node('p', `${model.label} · ${capabilities[model.capability]} · ${model.enabled ? '已启用' : '已停用'}`, 'text-sm'));
       if (writable) modelForm(modelsPanel, model);
     }
 
-    const routesPanel = section('能力路由');
+    const routesPanel = section('admin-routing', '能力路由');
     for (const [capability, title] of Object.entries(capabilities)) {
       const matches = data.models.filter(item => item.capability === capability);
       const options = Object.fromEntries(matches.map(item => [item.id, item.label]));
@@ -238,7 +260,8 @@ export async function mountAdmin(root) {
       if (writable && matches.length) routeForm(routesPanel, capability, route, options);
     }
 
-    const policyPanel = section('角色额度');
+    const policyPanel = section('admin-quotas', '角色额度');
+    if (!data.policies.length) policyPanel.append(node('p', '暂无额度配置', 'text-sm text-ink-secondary'));
     for (const policy of data.policies) {
       policyPanel.append(node('p', `${capabilities[policy.capability]} · ${roles[policy.role]} · ${policy.daily_limit} 次/日`, 'text-sm'));
     }
@@ -253,7 +276,7 @@ export async function mountAdmin(root) {
       .then(() => '角色额度已保存'));
 
     if (writable) {
-      const mailPanel = section('邮件服务');
+      const mailPanel = section('admin-email', '邮件服务');
       const { host, port, sender, starttls } = data.email;
       mailPanel.append(node('p', `${host}:${port} · ${sender} · ${starttls ? 'STARTTLS' : '无 STARTTLS'}`, 'text-sm'));
       const test = action('发送测试邮件到当前账号', () => run(test, async () => {
@@ -263,15 +286,28 @@ export async function mountAdmin(root) {
       mailPanel.append(test);
     }
 
-    const videoUsage = section('视频额度用量 · 今日 UTC');
+    const videoUsage = section('admin-video', '视频用量');
     const usage = data['video-usage'];
     const total = Object.values(usage).reduce((count, value) => count + value, 0);
-    videoUsage.append(node('p', `已占用 ${total} 次 · 处理中 ${(usage.queued ?? 0) + (usage.submitting ?? 0) + (usage.processing ?? 0)} · 完成 ${usage.completed ?? 0} · 失败 ${usage.failed ?? 0}`, 'text-sm'));
+    videoUsage.append(node('p', '今日 UTC', 'text-sm text-ink-secondary'));
+    const metrics = node('dl', '', 'grid grid-cols-2 gap-2');
+    for (const [title, value] of [
+      ['已占用', total],
+      ['处理中', (usage.queued ?? 0) + (usage.submitting ?? 0) + (usage.processing ?? 0)],
+      ['完成', usage.completed ?? 0],
+      ['失败', usage.failed ?? 0],
+    ]) {
+      const metric = node('div', '', 'rounded-2xl bg-white/65 px-3 py-3');
+      metric.append(node('dt', title, 'text-xs text-ink-secondary'), node('dd', String(value), 'mt-1 font-serif text-xl'));
+      metrics.append(metric);
+    }
+    videoUsage.append(metrics);
 
-    const auditPanel = section('近期审计记录');
+    const auditPanel = section('admin-audit', '近期审计', true);
+    if (!data.audit.length) auditPanel.append(node('p', '暂无审计记录', 'text-sm text-ink-secondary'));
     for (const item of data.audit) {
       const timestamp = new Date(item.created_at).toLocaleString();
-      auditPanel.append(node('p', `${timestamp} · ${item.action} · ${item.target}`, 'break-all text-sm text-zinc-300'));
+      auditPanel.append(node('p', `${timestamp} · ${item.action} · ${item.target}`, 'break-words border-b border-ink-primary/10 pb-3 text-sm text-ink-secondary'));
     }
   }
 
@@ -279,6 +315,9 @@ export async function mountAdmin(root) {
     writable = (await admin.get('me')).role === 'platform_super_admin';
     await refresh();
     status.textContent = writable ? '' : '运营只读权限';
+    if (location.hash.startsWith('#admin-')) {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    }
   } catch (error) {
     status.textContent = error.status === 401 ? '请先在工作台登录，再进入管理后台。' : error.message;
   }
