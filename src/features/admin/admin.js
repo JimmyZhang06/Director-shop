@@ -65,7 +65,7 @@ export async function mountAdmin(root) {
   document.title = 'DIRECTOR · 管理后台';
   root.innerHTML = `
     <main class="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:px-8">
-      <header class="flex flex-wrap items-center justify-between gap-4">
+      <header class="admin-header flex flex-wrap items-center justify-between gap-4">
         <h1 class="text-2xl font-semibold">管理后台</h1>
         <a class="text-sm text-zinc-300 underline" href="/">返回工作台</a>
       </header>
