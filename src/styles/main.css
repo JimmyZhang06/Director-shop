@@ -776,3 +776,17 @@ input[type="range"]::-webkit-slider-thumb {
     flex: 1 0 100%;
   }
 }
+
+.stage-nav.floating-pill,
+.app-header .brand-pill {
+  background: linear-gradient(to bottom, rgba(250, 253, 255, 0.78), rgba(244, 250, 255, 0.24));
+  border-bottom-color: rgba(255, 255, 255, 0.35);
+}
+
+@media (max-width: 1023px) {
+  .tool-page {
+    --tool-fade: linear-gradient(to bottom, transparent, #000 0.625rem, #000 calc(100% - 1.125rem), transparent);
+    -webkit-mask-image: var(--tool-fade);
+    mask-image: var(--tool-fade);
+  }
+}

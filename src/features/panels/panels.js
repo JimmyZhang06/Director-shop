@@ -1,4 +1,5 @@
 import Chart from 'chart.js/auto';
+import { mountMediaLibrary, mountPerformanceReports, releaseMediaPreviews } from './local-media.js';
 import { ASSETS } from '../../data/assets.js';
 import { SKY_MODES } from '../../data/presets.js';
 import { state } from '../../app/state.js';
@@ -7,6 +8,7 @@ import { renderIcons } from '../../shared/icons.js';
 import { getShotRanges, pushVersion } from '../storyboard/model.js';
 
 let perfChartInstance = null;
+let releaseReport;
 
 const toolTitles = {
   memory: '商家记忆',
@@ -22,6 +24,9 @@ function syncToolPage(renderAll, stopPlayback) {
   state.activeBubble = Object.prototype.hasOwnProperty.call(toolTitles, key) ? key : null;
   const page = document.getElementById('toolPage');
   page.hidden = !state.activeBubble;
+  releaseMediaPreviews();
+  releaseReport?.();
+  releaseReport = undefined;
   if (perfChartInstance) {
     perfChartInstance.destroy();
     perfChartInstance = null;
@@ -74,6 +79,7 @@ export function renderBubbleDockState() {
 }
 
 function renderToolPage(renderAll) {
+  releaseMediaPreviews();
   const body = document.getElementById('toolBody');
   const key = state.activeBubble;
   document.getElementById('toolTitle').textContent = toolTitles[key];
@@ -390,6 +396,33 @@ function renderToolPage(renderAll) {
       renderBubbleDockState();
       renderToolPage(renderAll);
     });
+  }
+
+  if (key === 'reference' || key === 'library') {
+    const upload = document.createElement('section');
+    upload.className = 'space-y-3 rounded-2xl border border-white bg-white/50 p-4';
+    body.prepend(upload);
+    mountMediaLibrary(upload, key, image => {
+      const shot = state.shots.find(item => item.id === state.activeShotId);
+      if (!shot) return;
+      shot.altImage = shot.image;
+      shot.image = image;
+      pushVersion('导入画面');
+      state.stage = 'editor';
+      leaveToolPage(renderAll);
+      showToast('已将画面用于当前镜头');
+    }, () => state.activeBubble === key && upload.isConnected);
+  }
+
+  if (key === 'performance') {
+    const demo = document.createElement('div');
+    demo.className = 'space-y-5';
+    demo.append(...body.childNodes);
+    const reports = document.createElement('section');
+    reports.className = 'space-y-3';
+    body.append(reports, demo);
+    releaseReport = mountPerformanceReports(reports, demo, Chart, () =>
+      state.activeBubble === key && reports.isConnected);
   }
 }
 
