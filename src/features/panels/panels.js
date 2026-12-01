@@ -272,7 +272,7 @@ function renderBubbleSheet(renderAll) {
       </div>
       <div class="space-y-2">
         <div class="text-xs text-ink-secondary">天光背景主题</div>
-        <div class="grid grid-cols-4 gap-2">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           ${SKY_MODES.map((m, idx) => `
             <button data-pick-sky-idx="${idx}" class="py-2 rounded-xl border text-xs transition-all ${state.skyIndex === idx ? 'bg-ink-primary text-white border-ink-primary' : 'bg-white/75 border-ink-primary/10 text-ink-primary'}">${m.label}</button>
           `).join('')}

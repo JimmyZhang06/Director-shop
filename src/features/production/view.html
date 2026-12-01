@@ -1,8 +1,8 @@
-<main id="stage-production" class="hidden flex-1 min-h-0 overflow-y-auto lg:overflow-hidden px-4 sm:px-8 lg:pr-20 pb-4 pt-1">
-  <div class="max-w-5xl mx-auto h-full min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+<main id="stage-production" class="hidden flex-1 min-h-0 overflow-y-auto lg:overflow-hidden px-3 sm:px-8 lg:pr-20 pb-4 pt-1">
+  <div class="max-w-5xl mx-auto w-full lg:h-full min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
 
     <!-- Left: Framed 9:16 Preview + Refined Optical Glass Ruler + Playback Bar (Fits 1 Viewport) -->
-    <section class="lg:col-span-7 h-full min-h-0 milk-card rounded-[26px] p-4 sm:p-5 flex flex-col justify-between">
+    <section class="lg:col-span-7 lg:h-full min-h-0 milk-card rounded-[26px] p-4 sm:p-5 flex flex-col justify-between">
       <!-- Compact Header -->
       <div class="w-full flex items-center justify-between gap-3 shrink-0">
         <div class="min-w-0">
@@ -16,9 +16,9 @@
       </div>
 
       <!-- Center Stage: Responsive 9:16 Monitor + Unified Precision Optical Ruler -->
-      <div class="flex-1 min-h-0 my-3 flex items-center justify-center gap-3.5 sm:gap-5">
+      <div class="production-preview flex-1 min-h-0 my-3 flex items-center justify-center gap-3.5 sm:gap-5">
         <!-- Responsive 9:16 Vertical Preview Monitor -->
-        <div class="relative h-full max-h-[430px] xl:max-h-[490px] aspect-[9/16] rounded-[22px] overflow-hidden bg-ink-primary shadow-2xl border-[3px] border-white/90 shrink-0">
+        <div class="production-monitor relative h-full max-h-[430px] xl:max-h-[490px] aspect-[9/16] rounded-[22px] overflow-hidden bg-ink-primary shadow-2xl border-[3px] border-white/90 shrink-0">
           <img id="monitorImg" alt="成片预览" class="w-full h-full object-cover transition-opacity duration-500" />
           <div class="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15 pointer-events-none"></div>
 
@@ -93,7 +93,7 @@
     </section>
 
     <!-- Right: Compact Single-Viewport Shot Ledger + 2x2 QC Grid + Pinned Actions -->
-    <aside class="lg:col-span-5 h-full min-h-0 flex flex-col gap-3">
+    <aside class="lg:col-span-5 lg:h-full min-h-0 flex flex-col gap-3">
       <!-- Shot Production Ledger (Internally scrollable if >4 shots) -->
       <div class="flex-1 min-h-0 milk-card rounded-[22px] p-4 flex flex-col">
         <div class="flex items-center justify-between mb-2.5 shrink-0">

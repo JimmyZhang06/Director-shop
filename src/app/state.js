@@ -35,7 +35,7 @@ export const state = {
     timer: null,
     prodTimer: null
   },
-  voice: { open: false, status: 'listening', muted: false, pendingChanges: [], animFrame: null }
+  voice: { open: false, status: 'listening', muted: false, pendingChanges: [] }
 };
 
 export function loadPreset(key) {

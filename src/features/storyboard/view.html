@@ -1,5 +1,5 @@
-<main id="stage-editor" class="hidden flex-1 min-h-0 overflow-hidden px-4 sm:px-8 lg:pr-20 pb-5 pt-2">
-  <div class="max-w-6xl mx-auto h-full flex flex-col lg:flex-row gap-4 min-h-0">
+<main id="stage-editor" class="hidden flex-1 min-h-0 overflow-y-auto lg:overflow-hidden px-3 sm:px-8 lg:pr-20 pb-5 pt-2">
+  <div class="max-w-6xl mx-auto w-full lg:h-full flex flex-col lg:flex-row gap-4 min-h-0">
 
     <!-- Left: Shot Sequence Strip -->
     <aside class="w-full lg:w-56 shrink-0 milk-card rounded-[24px] flex flex-col overflow-hidden max-h-44 lg:max-h-none">
@@ -17,12 +17,12 @@
     </aside>
 
     <!-- Center: Manual Editor -->
-    <section class="flex-1 milk-card rounded-[24px] overflow-y-auto p-5 sm:p-7 min-w-0">
+    <section class="flex-1 milk-card rounded-[24px] lg:overflow-y-auto p-4 sm:p-7 min-w-0">
       <div id="manualEditorBody"></div>
     </section>
 
     <!-- Right: Built-in Director Agent Helper -->
-    <aside class="w-full lg:w-76 xl:w-80 shrink-0 milk-card rounded-[24px] flex flex-col overflow-hidden min-h-[240px] lg:min-h-0">
+    <aside class="w-full lg:w-72 xl:w-80 shrink-0 milk-card rounded-[24px] flex flex-col overflow-hidden min-h-[240px] lg:min-h-0">
       <div class="px-4 py-3.5 border-b border-ink-primary/8 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <span class="w-2 h-2 rounded-full bg-warm-accent"></span>
@@ -31,7 +31,7 @@
         <select id="versionSelect" class="bg-white/80 border border-ink-primary/10 rounded-full px-2.5 py-0.5 font-mono text-[10px] text-ink-secondary outline-none"></select>
       </div>
 
-      <div id="copilotStream" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs leading-relaxed"></div>
+      <div id="copilotStream" class="flex-1 max-h-52 lg:max-h-none overflow-y-auto p-4 space-y-3 text-xs leading-relaxed"></div>
 
       <div class="p-3.5 border-t border-ink-primary/8 space-y-2.5 bg-white/35">
         <div class="flex flex-wrap gap-1.5">
@@ -40,7 +40,7 @@
           <button data-copilot-cmd="把全片脚本统一成温暖治愈的小店口吻" class="copilot-chip text-[11px] px-2.5 py-1 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 text-ink-secondary hover:text-ink-primary transition-colors">统一全片口吻</button>
         </div>
         <div class="composer-pill flex items-center gap-1 rounded-full p-1 pl-3.5">
-          <input id="copilotInput" type="text" placeholder="告诉导演怎么改这一镜..." class="flex-1 bg-transparent border-0 outline-none text-xs text-ink-primary placeholder-ink-muted" />
+          <input id="copilotInput" type="text" placeholder="告诉导演怎么改这一镜..." class="min-w-0 flex-1 bg-transparent border-0 outline-none text-xs text-ink-primary placeholder-ink-muted" />
           <button id="btnCopilotVoice" type="button" class="mic-ghost-btn w-7 h-7 rounded-full flex items-center justify-center shrink-0" title="语音修改这一镜">
             <i data-lucide="mic" class="w-3.5 h-3.5"></i>
           </button>

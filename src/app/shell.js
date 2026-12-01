@@ -10,17 +10,16 @@ export function mountShell(root) {
   root.innerHTML = `
     <div class="sky-backdrop" aria-hidden="true"></div>
     <div class="sky-grain" aria-hidden="true"></div>
-    ${dock}
-    <div class="relative z-10 flex flex-col h-screen overflow-hidden">
+    <div class="app-shell relative z-10 flex flex-col overflow-hidden">
 
-      <header class="h-16 shrink-0 px-5 lg:px-10 flex items-center justify-between gap-4">
+      <header class="app-header lg:h-16 shrink-0 px-4 lg:px-10 flex items-center justify-between gap-3">
         <button id="btnBrandHome" class="flex items-center gap-2.5 group">
           <span class="font-serif tracking-[0.26em] text-[15px] text-ink-primary font-normal">DIRECTOR</span>
           <span class="hidden sm:inline-block text-[11px] text-ink-secondary/80 font-light">小店导演</span>
         </button>
 
         <!-- 3-Step Core Flow -->
-        <nav class="milk-pill rounded-full p-1 flex items-center gap-0.5" role="tablist" aria-label="创作步骤">
+        <nav class="stage-nav milk-pill rounded-full p-1 flex items-center gap-0.5" role="tablist" aria-label="创作步骤">
           <button data-stage="chat" class="stage-btn px-4 py-1.5 rounded-full text-xs transition-all">1 聊想法</button>
           <button data-stage="editor" class="stage-btn px-4 py-1.5 rounded-full text-xs transition-all">2 改分镜</button>
           <button data-stage="production" class="stage-btn px-4 py-1.5 rounded-full text-xs transition-all">3 看成片</button>
@@ -35,6 +34,7 @@ export function mountShell(root) {
       ${chat}
       ${storyboard}
       ${production}
+      ${dock}
     </div>
     ${sheet}
     ${voice}

@@ -1,5 +1,5 @@
-<main id="stage-chat" class="flex-1 flex flex-col min-h-0 overflow-hidden">
-  <div id="chatScroll" class="flex-1 overflow-y-auto px-4 sm:px-8 lg:pr-20 py-4 sm:py-5">
+<main id="stage-chat" class="relative flex-1 flex flex-col min-h-0 overflow-hidden">
+  <div id="chatScroll" class="chat-scroll flex-1 overflow-y-auto px-4 sm:px-8 lg:pr-20 pt-4 sm:pt-5">
     <div class="max-w-3xl mx-auto space-y-5 pb-6">
 
       <!-- Humanist Hero Card with Curved Solar Arc -->
@@ -41,14 +41,14 @@
     </div>
   </div>
 
-  <!-- Floating Pillowy Composer (参考图极简语音胶囊样式) -->
-  <div class="shrink-0 px-4 sm:px-8 lg:pr-20 pb-5 pt-2">
-    <div class="max-w-3xl mx-auto">
-      <div class="composer-pill rounded-full py-1.5 pl-3 pr-2 flex items-center gap-2">
+  <!-- Floating composer -->
+  <div class="chat-composer px-3 sm:px-8 lg:pr-20">
+    <div class="max-w-2xl mx-auto pointer-events-auto">
+      <div class="composer-pill rounded-full p-2 flex items-center gap-1 sm:gap-2">
         <button data-bubble="reference" class="bubble-trigger w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-ink-primary/5 flex items-center justify-center transition-colors shrink-0" title="上传或查看参考视频拆解">
           <i data-lucide="paperclip" class="w-[18px] h-[18px]"></i>
         </button>
-        <textarea id="chatInput" rows="1" placeholder="说说你的小店今天想拍什么，或直接改某一句口播..." class="flex-1 bg-transparent border-0 outline-none resize-none text-sm text-ink-primary placeholder-ink-muted py-2 max-h-24 leading-relaxed"></textarea>
+        <textarea id="chatInput" rows="1" aria-label="导演聊天输入" placeholder="说说你的小店今天想拍什么，或直接改某一句口播..." class="min-w-0 flex-1 bg-transparent border-0 outline-none resize-none text-sm text-ink-primary placeholder-ink-muted py-2 max-h-24 leading-relaxed"></textarea>
 
         <div class="flex items-center gap-2 shrink-0 pr-0.5">
           <!-- Bare Microphone Icon for Quick Speech-to-Text Dictation -->
