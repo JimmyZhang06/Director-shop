@@ -113,31 +113,38 @@ export async function sendCloudChat(text) {
 
 export function initCloudProjects(renderAll, stopPlayback) {
   const dialog = document.createElement('dialog');
-  dialog.className = 'w-[min(92vw,30rem)] rounded-3xl border border-white/20 bg-zinc-900 p-6 text-white backdrop:bg-black/60';
+  dialog.className = 'account-dialog milk-card cloud-project-dialog text-ink-primary';
   dialog.setAttribute('aria-labelledby', 'cloudProjectsTitle');
   dialog.innerHTML = `
-    <div class="grid gap-3">
-      <div class="flex items-center justify-between">
-        <h2 id="cloudProjectsTitle" class="text-lg font-semibold">云端项目</h2>
-        <button type="button" data-close aria-label="关闭">✕</button>
-      </div>
-      <label class="grid gap-1 text-sm">工作空间
-        <select data-workspace class="rounded-lg border border-zinc-600 bg-zinc-800 p-2"></select>
+    <header class="relative pr-12">
+      <h2 id="cloudProjectsTitle" class="font-serif text-2xl font-normal">云端项目</h2>
+      <button type="button" data-close class="floating-pill account-close" aria-label="关闭">×</button>
+    </header>
+
+    <div class="mt-5 grid gap-4">
+      <label class="grid min-w-0 gap-1.5 text-sm text-ink-secondary"><span>工作空间</span>
+        <select data-workspace aria-label="工作空间" class="tool-input min-w-0 bg-white/85 text-base text-ink-primary sm:text-sm"></select>
       </label>
-      <label class="grid gap-1 text-sm">已有项目
-        <select data-project class="rounded-lg border border-zinc-600 bg-zinc-800 p-2"></select>
-      </label>
-      <label class="grid gap-1 text-sm">新项目名称
-        <input data-title maxlength="120" class="rounded-lg border border-zinc-600 bg-zinc-800 p-2">
-      </label>
-      <div class="flex flex-wrap gap-3 text-sm">
-        <button type="button" data-open class="underline">打开项目</button>
-        <button type="button" data-create class="underline">以当前分镜创建项目</button>
-        <button type="button" data-save class="underline">保存当前分镜</button>
-      </div>
-      <p data-status role="status" class="text-sm text-zinc-300"></p>
-    </div>`;
-  document.body.append(dialog);
+
+      <section class="cloud-project-section grid gap-2.5" aria-label="打开已有项目">
+        <label class="grid min-w-0 gap-1.5 text-sm text-ink-secondary"><span>已有项目</span>
+          <select data-project aria-label="已有项目" class="tool-input min-w-0 bg-white/85 text-base text-ink-primary sm:text-sm"></select>
+        </label>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-open class="voice-orb cloud-project-action px-4 text-sm text-white">打开项目</button>
+          <button type="button" data-save class="floating-pill cloud-project-action px-4 text-sm">保存当前分镜</button>
+        </div>
+      </section>
+
+      <section class="cloud-project-section grid gap-2.5" aria-label="创建云端项目">
+        <label class="grid min-w-0 gap-1.5 text-sm text-ink-secondary"><span>新项目名称</span>
+          <input data-title maxlength="120" class="tool-input min-w-0 bg-white/85 text-base text-ink-primary sm:text-sm">
+        </label>
+        <button type="button" data-create class="floating-pill cloud-project-action px-4 text-sm">以当前分镜创建项目</button>
+      </section>
+    </div>
+    <p data-status role="status" class="account-status"></p>`;
+  document.getElementById('app').append(dialog);
   const workspace = dialog.querySelector('[data-workspace]');
   const list = dialog.querySelector('[data-project]');
   const title = dialog.querySelector('[data-title]');

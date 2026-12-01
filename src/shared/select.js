@@ -15,6 +15,7 @@ export function initCustomSelects(root) {
   function close(restoreFocus = false) {
     const previous = active;
     active = null;
+    if (menu.hasAttribute('popover') && !menu.hidden) menu.hidePopover();
     menu.hidden = true;
     if (!previous) return;
     previous.button.setAttribute('aria-expanded', 'false');
@@ -53,6 +54,14 @@ export function initCustomSelects(root) {
     close();
     if (select.disabled || !select.options.length) return;
     active = { select, button, index: -1 };
+    const dialog = button.closest('dialog[open]');
+    if (dialog) {
+      dialog.append(menu);
+      menu.setAttribute('popover', 'manual');
+    } else {
+      document.body.append(menu);
+      menu.removeAttribute('popover');
+    }
     menu.setAttribute('aria-label', button.getAttribute('aria-label') || '选项');
     menu.replaceChildren(...Array.from(select.options, (option, index) => {
       const item = document.createElement('div');
@@ -66,6 +75,7 @@ export function initCustomSelects(root) {
     }));
     button.setAttribute('aria-expanded', 'true');
     menu.hidden = false;
+    if (dialog) menu.showPopover();
     menu.scrollTop = 0;
     position();
     if (!active) return;
@@ -122,6 +132,7 @@ export function initCustomSelects(root) {
 
   function enhance(select) {
     if (!select.isConnected || select.multiple || select.size > 1) return;
+    if (select.closest('dialog') && typeof menu.showPopover !== 'function') return;
     let button = triggers.get(select);
     if (!button) {
       button = document.createElement('button');
@@ -180,6 +191,9 @@ export function initCustomSelects(root) {
   document.addEventListener('pointerdown', event => {
     if (active && !active.button.contains(event.target) && !menu.contains(event.target)) close();
   });
+  document.addEventListener('close', event => {
+    if (active && event.target.contains(active.button)) close();
+  }, true);
   window.addEventListener('resize', position);
   document.addEventListener('scroll', event => {
     if (event.target !== menu) position();
