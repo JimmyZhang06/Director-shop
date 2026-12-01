@@ -1,0 +1,133 @@
+<main id="stage-production" class="hidden flex-1 min-h-0 overflow-y-auto lg:overflow-hidden px-4 sm:px-8 lg:pr-20 pb-4 pt-1">
+  <div class="max-w-5xl mx-auto h-full min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+
+    <!-- Left: Framed 9:16 Preview + Refined Optical Glass Ruler + Playback Bar (Fits 1 Viewport) -->
+    <section class="lg:col-span-7 h-full min-h-0 milk-card rounded-[26px] p-4 sm:p-5 flex flex-col justify-between">
+      <!-- Compact Header -->
+      <div class="w-full flex items-center justify-between gap-3 shrink-0">
+        <div class="min-w-0">
+          <div class="text-[10px] text-ink-muted font-mono tracking-wide" id="prodStatusLabel">准备就绪</div>
+          <h2 class="font-serif text-base sm:text-lg text-ink-primary font-normal leading-snug truncate" id="prodProjectTitle">小店短片成片预览</h2>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="hidden sm:inline-block font-mono text-[10px] text-ink-muted">9:16 · 1080×1920</span>
+          <span id="prodTimeReadout" class="font-mono text-[11px] text-ink-secondary bg-white/80 px-2.5 py-1 rounded-full border border-ink-primary/10 tabular-nums">00:00.0 / 00:15.0</span>
+        </div>
+      </div>
+
+      <!-- Center Stage: Responsive 9:16 Monitor + Unified Precision Optical Ruler -->
+      <div class="flex-1 min-h-0 my-3 flex items-center justify-center gap-3.5 sm:gap-5">
+        <!-- Responsive 9:16 Vertical Preview Monitor -->
+        <div class="relative h-full max-h-[430px] xl:max-h-[490px] aspect-[9/16] rounded-[22px] overflow-hidden bg-ink-primary shadow-2xl border-[3px] border-white/90 shrink-0">
+          <img id="monitorImg" alt="成片预览" class="w-full h-full object-cover transition-opacity duration-500" />
+          <div class="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15 pointer-events-none"></div>
+
+          <div class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/25 backdrop-blur-md text-[10px] font-mono text-white" id="monitorShotBadge">第 1 镜</div>
+
+          <div id="monitorGenOverlay" class="hidden absolute inset-0 bg-white/88 backdrop-blur-md flex flex-col items-center justify-center p-5 text-center">
+            <div class="w-8 h-8 rounded-full border-2 border-warm-accent/30 border-t-warm-accent animate-spin mb-3"></div>
+            <div class="font-serif text-sm text-ink-primary" id="monitorGenTitle">正在为你生成短片...</div>
+            <div class="text-[11px] text-ink-secondary mt-1" id="monitorGenSub">逐镜渲染画面与字幕</div>
+          </div>
+
+          <div class="absolute bottom-4 left-3 right-3 text-center pointer-events-none">
+            <p id="monitorSubtitle" class="inline-block px-3 py-1.5 rounded-xl bg-black/42 backdrop-blur-md text-white text-[11px] sm:text-xs font-serif leading-relaxed"></p>
+          </div>
+        </div>
+
+        <!-- Unified Precision Optical Glass Ruler (镜头段 + 精密光学玻璃刻度尺) -->
+        <div class="ruler-deck h-full max-h-[430px] xl:max-h-[490px] rounded-[22px] p-1.5 flex items-stretch gap-1.5 shrink-0" aria-label="竖向精密时间刻度尺">
+          <!-- Left Slim Shot-Segment Rail -->
+          <div class="flex flex-col items-center self-stretch w-10">
+            <span class="text-[8px] font-mono tracking-[0.14em] text-ink-muted py-1 uppercase">SHOT</span>
+            <div id="edlTrack" class="relative flex-1 w-full bg-white/45 rounded-[14px] border border-ink-primary/6 flex flex-col p-0.5 gap-0.5 overflow-hidden"></div>
+          </div>
+
+          <!-- Right Optical Calibrated Glass Ruler -->
+          <div id="gearScrubber" class="gear-housing w-[86px] rounded-[16px] flex flex-col items-center overflow-hidden relative" title="上下拖动或滚轮微调时间尺，精准定位每一帧">
+            <div class="w-full py-1 text-center border-b border-ink-primary/6 bg-white/65 shrink-0 z-10 flex items-center justify-center gap-1">
+              <span class="w-1 h-1 rounded-full bg-warm-accent"></span>
+              <span class="text-[8px] font-mono tracking-[0.18em] text-ink-muted uppercase">TIME</span>
+            </div>
+
+            <!-- Rolling Optical Tick Drum -->
+            <div id="gearDrum" class="gear-drum relative flex-1 w-full overflow-hidden">
+              <!-- Rolling Calibrated Ticks & Numerals -->
+              <div id="gearTickStrip" class="absolute inset-x-0 top-0 will-change-transform"></div>
+
+              <!-- Subtle Right Micro-Etched Optical Rail -->
+              <div id="gearKnurlRail" class="gear-knurl-rail absolute top-0 bottom-0 right-0 w-1.5 pointer-events-none"></div>
+
+              <!-- Soft Top & Bottom Depth Fade -->
+              <div class="gear-fade-top absolute inset-x-0 top-0 h-11 pointer-events-none z-10"></div>
+              <div class="gear-fade-bottom absolute inset-x-0 bottom-0 h-11 pointer-events-none z-10"></div>
+
+              <!-- Center Focal Window + Non-Overlapping Hairline Pointer -->
+              <div class="gear-center-lens absolute inset-x-0 top-1/2 -translate-y-1/2 h-8 pointer-events-none z-10"></div>
+              <div id="gearNeedle" class="absolute inset-x-0 top-1/2 -translate-y-1/2 pointer-events-none z-20 flex items-center px-1">
+                <span id="gearTimePill" class="ruler-readout-chip px-1.5 py-0.5 rounded-full font-mono text-[10px] font-semibold text-ink-primary tabular-nums leading-none shrink-0">00.0s</span>
+                <span class="flex-1 h-[1.5px] bg-warm-accent/90 ml-1"></span>
+                <span class="w-1.5 h-1.5 rounded-full bg-warm-accent shrink-0 shadow-[0_0_5px_rgba(196,132,92,0.7)]"></span>
+              </div>
+            </div>
+
+            <!-- Subtle Interactive Hint Footer -->
+            <div class="w-full py-1 px-1 text-center border-t border-ink-primary/6 bg-white/70 shrink-0 z-10">
+              <div class="text-[8px] font-mono text-ink-muted tracking-wide">↕ 拨动调帧</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Playback Controls -->
+      <div class="shrink-0 flex items-center justify-center gap-2.5 flex-wrap pt-1">
+        <button id="btnPlayPause" class="w-10 h-10 rounded-full voice-orb text-white flex items-center justify-center" title="播放 / 暂停">
+          <i data-lucide="play" class="w-4 h-4 ml-0.5"></i>
+        </button>
+        <button id="btnRestartVideo" class="px-3.5 py-1.5 rounded-full milk-pill hover:bg-white text-xs text-ink-primary transition-colors">重播</button>
+        <button id="btnToggleAmbientAudio" class="px-3.5 py-1.5 rounded-full milk-pill hover:bg-white text-xs text-ink-primary transition-colors flex items-center gap-1.5">
+          <i data-lucide="volume-x" class="w-3.5 h-3.5" id="ambientAudioIcon"></i>
+          <span id="ambientAudioLabel">轻音乐关</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Right: Compact Single-Viewport Shot Ledger + 2x2 QC Grid + Pinned Actions -->
+    <aside class="lg:col-span-5 h-full min-h-0 flex flex-col gap-3">
+      <!-- Shot Production Ledger (Internally scrollable if >4 shots) -->
+      <div class="flex-1 min-h-0 milk-card rounded-[22px] p-4 flex flex-col">
+        <div class="flex items-center justify-between mb-2.5 shrink-0">
+          <h3 class="text-xs sm:text-sm font-medium text-ink-primary">各镜头生产状态</h3>
+          <span id="prodCostPill" class="font-mono text-[11px] text-ink-secondary">预计 ¥24</span>
+        </div>
+        <div id="prodShotList" class="flex-1 min-h-0 overflow-y-auto pr-0.5 space-y-2"></div>
+      </div>
+
+      <!-- Compact 2x2 QC Checklist Card -->
+      <div class="shrink-0 milk-card rounded-[22px] p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs sm:text-sm font-medium text-ink-primary">成片质检 (QC)</h3>
+          <span id="qcBadge" class="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-ink-primary/5 text-ink-secondary">待运行</span>
+        </div>
+        <div id="qcList" class="grid grid-cols-2 gap-1.5 text-[11px]"></div>
+      </div>
+
+      <!-- Pinned Review & Export Actions -->
+      <div class="shrink-0 milk-card rounded-[22px] p-3.5 space-y-2">
+        <button id="btnStartOrApprove" class="w-full py-2.5 rounded-full voice-orb text-white text-xs font-medium tracking-wide">
+          确认并开始生成视频
+        </button>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnBackToEdit" class="py-2 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 text-xs text-ink-primary transition-colors">
+            退回改脚本
+          </button>
+          <button id="btnExportPackage" class="py-2 rounded-full bg-white/80 hover:bg-white border border-warm-accent/40 text-xs text-warm-accent font-medium transition-colors flex items-center justify-center gap-1.5">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>导出成片包</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+  </div>
+</main>

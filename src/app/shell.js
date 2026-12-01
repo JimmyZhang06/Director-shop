@@ -1,0 +1,44 @@
+import dock from '../features/panels/dock.html?raw';
+import sheet from '../features/panels/sheet.html?raw';
+import chat from '../features/chat/view.html?raw';
+import storyboard from '../features/storyboard/view.html?raw';
+import production from '../features/production/view.html?raw';
+import confirmation from '../features/production/confirmation.html?raw';
+import voice from '../features/voice/view.html?raw';
+
+export function mountShell(root) {
+  root.innerHTML = `
+    <div class="sky-backdrop" aria-hidden="true"></div>
+    <div class="sky-grain" aria-hidden="true"></div>
+    ${dock}
+    <div class="relative z-10 flex flex-col h-screen overflow-hidden">
+
+      <header class="h-16 shrink-0 px-5 lg:px-10 flex items-center justify-between gap-4">
+        <button id="btnBrandHome" class="flex items-center gap-2.5 group">
+          <span class="font-serif tracking-[0.26em] text-[15px] text-ink-primary font-normal">DIRECTOR</span>
+          <span class="hidden sm:inline-block text-[11px] text-ink-secondary/80 font-light">小店导演</span>
+        </button>
+
+        <!-- 3-Step Core Flow -->
+        <nav class="milk-pill rounded-full p-1 flex items-center gap-0.5" role="tablist" aria-label="创作步骤">
+          <button data-stage="chat" class="stage-btn px-4 py-1.5 rounded-full text-xs transition-all">1 聊想法</button>
+          <button data-stage="editor" class="stage-btn px-4 py-1.5 rounded-full text-xs transition-all">2 改分镜</button>
+          <button data-stage="production" class="stage-btn px-4 py-1.5 rounded-full text-xs transition-all">3 看成片</button>
+        </nav>
+
+        <!-- Minimal Budget Status Pill -->
+        <button data-bubble="profile" class="bubble-trigger hidden sm:inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full milk-pill text-[11px] font-mono text-ink-secondary hover:text-ink-primary transition-colors" title="查看预算与小店档案">
+          <span class="w-1.5 h-1.5 rounded-full bg-warm-sage"></span>
+          <span id="topBudgetText">¥0 / ¥100</span>
+        </button>
+      </header>
+      ${chat}
+      ${storyboard}
+      ${production}
+    </div>
+    ${sheet}
+    ${voice}
+    ${confirmation}
+    <div id="toastBox" class="fixed bottom-5 right-5 z-50 space-y-2 pointer-events-none"></div>
+  `;
+}

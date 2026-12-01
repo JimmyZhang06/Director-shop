@@ -1,0 +1,54 @@
+<div id="voiceOverlay" class="hidden fixed inset-0 z-50 flex flex-col justify-between p-6 lg:p-12 animate-fade backdrop-blur-2xl" style="background: linear-gradient(180deg, rgba(196, 222, 246, 0.96) 0%, rgba(244, 243, 241, 0.97) 48%, rgba(246, 206, 168, 0.96) 100%);">
+  <div class="flex items-center justify-between max-w-3xl w-full mx-auto">
+    <div class="flex items-center gap-3">
+      <span class="font-serif tracking-[0.26em] text-sm text-ink-primary">DIRECTOR</span>
+      <span id="voiceStateBadge" class="text-[11px] px-3 py-1 rounded-full milk-pill text-ink-secondary">聆听中...</span>
+    </div>
+    <button id="btnCloseVoiceX" class="w-9 h-9 rounded-full milk-pill flex items-center justify-center text-ink-primary hover:bg-white transition-colors" title="关闭语音">
+      <i data-lucide="x" class="w-4 h-4"></i>
+    </button>
+  </div>
+
+  <div class="flex-1 flex flex-col items-center justify-center max-w-xl w-full mx-auto text-center my-6">
+    <div id="voiceActiveStage" class="w-full flex flex-col items-center">
+      <canvas id="voiceCanvas" width="480" height="160" class="w-full max-w-md h-40 mb-6"></canvas>
+      <p id="voiceLiveText" class="font-serif text-xl sm:text-2xl text-ink-primary leading-relaxed min-h-[3.5rem] px-3 font-normal">
+        “我在听。直接说说你今天想为小店拍什么，或者哪一镜想怎么改。”
+      </p>
+
+      <div class="mt-7 flex flex-wrap justify-center gap-2.5">
+        <button data-voice-sim="把第1镜的口播改得更温暖温柔，让人一眼想推门进来" class="voice-sim-btn px-4 py-2 rounded-full milk-pill hover:bg-white text-xs text-ink-primary transition-colors">
+          🎙 “第1镜口播改得更温暖温柔”
+        </button>
+        <button data-voice-sim="第2镜延长到5秒，镜头慢慢推进看细节" class="voice-sim-btn px-4 py-2 rounded-full milk-pill hover:bg-white text-xs text-ink-primary transition-colors">
+          🎙 “第2镜延长到5秒慢慢推进”
+        </button>
+      </div>
+    </div>
+
+    <div id="voiceSummaryStage" class="hidden w-full text-left milk-card rounded-[26px] p-6 space-y-4">
+      <div class="border-b border-ink-primary/8 pb-3">
+        <div class="text-[11px] text-warm-accent font-mono">VOICE SUMMARY · 未确认不覆盖现有脚本</div>
+        <h3 class="font-serif text-lg text-ink-primary font-normal mt-0.5">刚刚聊到的修改点，确认同步到分镜吗？</h3>
+      </div>
+      <div id="voiceSummaryContent" class="space-y-2.5 text-xs text-ink-secondary leading-relaxed"></div>
+      <div class="flex items-center justify-end gap-2.5 pt-2">
+        <button id="btnDiscardVoiceSummary" class="px-4 py-2 rounded-full bg-white/80 border border-ink-primary/10 text-xs text-ink-secondary hover:text-ink-primary">暂不修改</button>
+        <button id="btnApplyVoiceSummary" class="px-5 py-2 rounded-full voice-orb text-white text-xs font-medium">确认同步至分镜</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="voiceControlsBar" class="flex items-center justify-center gap-3.5 max-w-md w-full mx-auto">
+    <button id="btnVoiceMute" class="w-12 h-12 rounded-full milk-pill hover:bg-white text-ink-primary flex items-center justify-center transition-colors" title="静音">
+      <i data-lucide="mic" class="w-5 h-5"></i>
+    </button>
+    <button id="btnVoiceInterrupt" class="px-5 h-12 rounded-full milk-pill hover:bg-white text-xs text-ink-primary transition-colors">
+      打断导演
+    </button>
+    <button id="btnVoiceEnd" class="px-6 h-12 rounded-full voice-orb text-white text-xs font-medium flex items-center gap-2">
+      <i data-lucide="phone-off" class="w-4 h-4"></i>
+      <span>聊完了，生成纪要</span>
+    </button>
+  </div>
+</div>

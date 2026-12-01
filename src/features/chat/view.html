@@ -1,0 +1,78 @@
+<main id="stage-chat" class="flex-1 flex flex-col min-h-0 overflow-hidden">
+  <div id="chatScroll" class="flex-1 overflow-y-auto px-4 sm:px-8 lg:pr-20 py-4 sm:py-5">
+    <div class="max-w-3xl mx-auto space-y-5 pb-6">
+
+      <!-- Humanist Hero Card with Curved Solar Arc -->
+      <section class="milk-card rounded-[28px] p-6 sm:p-8 animate-fade">
+        <div class="flex items-center justify-between text-[11px] tracking-[0.14em] text-ink-muted uppercase mb-2">
+          <span id="heroShopTag">MORNING STUDIO · 拾光咖啡小店</span>
+          <span id="heroDateText" class="font-mono">TODAY</span>
+        </div>
+
+        <!-- Solar Arc -->
+        <div class="relative w-full h-9 mb-2.5 flex items-center justify-center">
+          <svg viewBox="0 0 600 44" class="w-full h-full overflow-visible" fill="none">
+            <path d="M 8 38 Q 300 -10 592 38" stroke="rgba(196, 132, 92, 0.30)" stroke-width="1.2" />
+            <circle id="solarArcDot" cx="105" cy="20" r="4.2" fill="#D5A680" stroke="#FFFFFF" stroke-width="1.6" />
+          </svg>
+        </div>
+
+        <div class="max-w-xl">
+          <h1 class="font-serif text-2xl sm:text-[27px] text-ink-primary font-normal leading-[1.42] tracking-tight">
+            清晨好，今天想为你的小店拍一支怎样的短片？
+          </h1>
+          <p class="text-sm text-ink-secondary mt-2.5 leading-[1.8] font-light">
+            不用懂剪辑或镜头术语。像和朋友聊天一样说说今天的新品或店里光影，或直接点右下角语音告诉我——我会先整理简报与分镜，经你确认后再产出视频。
+          </p>
+        </div>
+
+        <!-- Universal Small Shop Inspiration Switchers -->
+        <div class="mt-5 pt-4 border-t border-ink-primary/8 flex flex-wrap items-center gap-2">
+          <span class="text-[11px] text-ink-muted mr-1">小店灵感：</span>
+          <button data-preset="cafe" class="preset-btn px-3.5 py-1.5 rounded-full text-xs border transition-all">☕ 咖啡小店 · 清晨手冲</button>
+          <button data-preset="florist" class="preset-btn px-3.5 py-1.5 rounded-full text-xs border transition-all">💐 街角花店 · 今日花束</button>
+          <button data-preset="boutique" class="preset-btn px-3.5 py-1.5 rounded-full text-xs border transition-all">🕯 生活买手店 · 好物特写</button>
+        </div>
+      </section>
+
+      <!-- Conversation + Creative Brief + Storyboard Stream -->
+      <div id="chatStream" class="space-y-5"></div>
+
+    </div>
+  </div>
+
+  <!-- Floating Pillowy Composer (参考图极简语音胶囊样式) -->
+  <div class="shrink-0 px-4 sm:px-8 lg:pr-20 pb-5 pt-2">
+    <div class="max-w-3xl mx-auto">
+      <div class="composer-pill rounded-full py-1.5 pl-3 pr-2 flex items-center gap-2">
+        <button data-bubble="reference" class="bubble-trigger w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-ink-primary/5 flex items-center justify-center transition-colors shrink-0" title="上传或查看参考视频拆解">
+          <i data-lucide="paperclip" class="w-[18px] h-[18px]"></i>
+        </button>
+        <textarea id="chatInput" rows="1" placeholder="说说你的小店今天想拍什么，或直接改某一句口播..." class="flex-1 bg-transparent border-0 outline-none resize-none text-sm text-ink-primary placeholder-ink-muted py-2 max-h-24 leading-relaxed"></textarea>
+
+        <div class="flex items-center gap-2 shrink-0 pr-0.5">
+          <!-- Bare Microphone Icon for Quick Speech-to-Text Dictation -->
+          <button id="btnQuickDictate" type="button" class="mic-ghost-btn w-9 h-9 rounded-full flex items-center justify-center shrink-0" title="轻点语音听写输入">
+            <i data-lucide="mic" class="w-[19px] h-[19px]" stroke-width="1.9"></i>
+          </button>
+
+          <!-- Dark Circular Waveform Button (Voice Mode, matching reference) -->
+          <button id="btnOpenVoice" type="button" class="voice-wave-btn h-11 w-11 rounded-full text-white flex items-center justify-center shrink-0" title="开启实时语音导演对话">
+            <svg viewBox="0 0 24 24" class="w-[22px] h-[22px]" fill="none" aria-hidden="true">
+              <rect x="4" y="10.2" width="1.9" height="3.6" rx="0.95" fill="currentColor"/>
+              <rect x="7.5" y="7.5" width="1.9" height="9" rx="0.95" fill="currentColor"/>
+              <rect x="11.05" y="4.5" width="1.9" height="15" rx="0.95" fill="currentColor"/>
+              <rect x="14.6" y="7.2" width="1.9" height="9.6" rx="0.95" fill="currentColor"/>
+              <rect x="18.1" y="9.8" width="1.9" height="4.4" rx="0.95" fill="currentColor"/>
+            </svg>
+          </button>
+
+          <!-- Dark Circular Send Button (shown automatically when user types text) -->
+          <button id="btnSendChat" type="button" class="hidden voice-wave-btn h-11 w-11 rounded-full text-white items-center justify-center shrink-0" title="发送消息">
+            <i data-lucide="arrow-up" class="w-[18px] h-[18px]" stroke-width="2.2"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>

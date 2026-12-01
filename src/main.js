@@ -1,0 +1,43 @@
+import { state, loadPreset } from './app/state.js';
+import { renderAll } from './app/render.js';
+import { showToast } from './shared/dom.js';
+import { initEditor } from './features/storyboard/editor.js';
+import { initChat } from './features/chat/chat.js';
+import { initPanels } from './features/panels/panels.js';
+import { stopPlayback, initProduction } from './features/production/production.js';
+import { initVoice } from './features/voice/voice.js';
+
+import './styles/main.css';
+import { mountShell } from './app/shell.js';
+
+mountShell(document.getElementById('app'));
+
+const d = new Date();
+document.getElementById('heroDateText').textContent = d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', weekday: 'short' });
+
+document.getElementById('btnBrandHome').addEventListener('click', () => { state.stage = 'chat'; stopPlayback(); renderAll(); });
+
+document.querySelectorAll('.stage-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.stage = btn.dataset.stage;
+    if (state.stage !== 'production') stopPlayback();
+    renderAll();
+  });
+});
+
+initPanels(renderAll);
+initChat(renderAll);
+initVoice(renderAll);
+initEditor(renderAll);
+initProduction(renderAll);
+
+document.querySelectorAll('.preset-btn').forEach(button => {
+  button.addEventListener('click', () => {
+    loadPreset(button.dataset.preset);
+    showToast(`已切换为「${state.shopName}」灵感`);
+    renderAll();
+  });
+});
+
+loadPreset('cafe');
+renderAll();
