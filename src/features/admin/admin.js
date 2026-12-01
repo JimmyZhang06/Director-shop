@@ -11,7 +11,7 @@ const roles = {
   workspace_owner: '所有者', workspace_admin: '工作空间管理员',
   creator: '创作者', editor: '编辑者', viewer: '只读成员',
 };
-const kinds = { mock: 'Mock · 开发测试', openai_compatible: 'OpenAI 兼容' };
+const kinds = { mock: 'Mock · 开发测试', openai_compatible: 'OpenAI 兼容', fal_video: 'fal · Kling 视频' };
 
 const inputStyle = 'w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm';
 const buttonStyle = 'rounded-lg border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800 disabled:opacity-50';
@@ -78,7 +78,7 @@ export async function mountAdmin(root) {
   let writable;
 
   async function refresh() {
-    const keys = ['providers', 'models', 'routes', 'policies', 'audit'];
+    const keys = ['providers', 'models', 'routes', 'policies', 'audit', 'video-usage'];
     if (writable) keys.push('email');
     const results = await Promise.all(keys.map(key => admin.get(key)));
     data = Object.fromEntries(keys.map((key, index) => [key, results[index]]));
@@ -141,6 +141,9 @@ export async function mountAdmin(root) {
       function updateFields() {
         const mock = kind.value === 'mock';
         url.disabled = key.disabled = mock;
+        url.readOnly = kind.value === 'fal_video';
+        if (url.readOnly) url.value = 'https://queue.fal.run';
+        else if (url.value === 'https://queue.fal.run') url.value = '';
         key.required = !mock && !provider.key_mask;
       }
       kind.addEventListener('change', updateFields);
@@ -208,7 +211,7 @@ export async function mountAdmin(root) {
       providersPanel.append(node('p', `${provider.name} · ${kinds[provider.kind]} · ${state} · ${provider.key_mask ?? '无密钥'}`, 'text-sm'));
       if (!writable) continue;
       providerForm(providersPanel, provider);
-      if (provider.enabled) {
+      if (provider.enabled && provider.kind !== 'fal_video') {
         const test = action(`测试 ${provider.name}`, () => run(test, async () => {
           const result = await admin.save(`providers/${provider.id}/test`, undefined, 'POST');
           const label = result.mock ? 'Mock 测试' : '连接测试';
@@ -259,6 +262,11 @@ export async function mountAdmin(root) {
       }));
       mailPanel.append(test);
     }
+
+    const videoUsage = section('视频额度用量 · 今日 UTC');
+    const usage = data['video-usage'];
+    const total = Object.values(usage).reduce((count, value) => count + value, 0);
+    videoUsage.append(node('p', `已占用 ${total} 次 · 处理中 ${(usage.queued ?? 0) + (usage.submitting ?? 0) + (usage.processing ?? 0)} · 完成 ${usage.completed ?? 0} · 失败 ${usage.failed ?? 0}`, 'text-sm'));
 
     const auditPanel = section('近期审计记录');
     for (const item of data.audit) {

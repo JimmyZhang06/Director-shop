@@ -135,3 +135,22 @@ class ChatUsage(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     requests: Mapped[int]
+
+
+class VideoJob(Base):
+    __tablename__ = "video_jobs"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"), index=True)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    request_key: Mapped[UUID]
+    version: Mapped[int]
+    shot_id: Mapped[str] = mapped_column(String(48))
+    prompt: Mapped[str] = mapped_column(Text)
+    provider_id: Mapped[UUID] = mapped_column(ForeignKey("ai_providers.id"))
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    remote_id: Mapped[str | None] = mapped_column(String(100))
+    video_url: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    next_poll: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint("project_id", "user_id", "request_key"),)

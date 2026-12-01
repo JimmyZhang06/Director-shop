@@ -59,6 +59,10 @@ function applyProject(detail, { reset = false, preserveDraft = false } = {}) {
   }
 }
 
+export function hasSavedStoryboard() {
+  return Boolean(state.cloudProject && matches(state.cloudProject.saved));
+}
+
 export function canLeaveCloudProject() {
   const project = state.cloudProject;
   if (project?.busy) return false;

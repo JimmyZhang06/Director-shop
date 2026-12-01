@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from sqlalchemy import text
 
-from . import admin, auth, config, projects, workspaces
+from . import admin, auth, config, projects, videos, workspaces
 from .security import Db, redis
 
 app = FastAPI(title="DIRECTOR API", version="1.0.0")
@@ -62,3 +62,4 @@ app.include_router(auth.router, prefix="/api/v1")
 app.include_router(workspaces.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
 app.include_router(projects.router, prefix="/api/v1")
+app.include_router(videos.router, prefix="/api/v1")

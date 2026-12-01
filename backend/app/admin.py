@@ -3,19 +3,20 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
-from . import config, mail, providers
-from .models import AIAccessPolicy, AIModel, AIRoute, AuditLog, Provider, User
+from . import config, mail, providers, video_provider
+from .models import AIAccessPolicy, AIModel, AIRoute, AuditLog, Provider, User, VideoJob
 from .security import CurrentUser, Db, limit
+from .videos import today
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 Capability = Literal["llm.chat", "speech.stt", "speech.tts", "image.generate", "video.generate"]
 Role = Literal["workspace_owner", "workspace_admin", "creator", "editor", "viewer"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
-Kind = Literal["mock", "openai_compatible"]
+Kind = Literal["mock", "openai_compatible", "fal_video"]
 
 
 def admin_reader(user: CurrentUser):
@@ -101,7 +102,12 @@ def update_provider(data, provider):
     else:
         if not data.base_url or not (key or provider.encrypted_key):
             raise HTTPException(422, "请提供服务商地址和 API Key")
-        base_url = providers.permitted_url(data.base_url)
+        if data.kind == "fal_video":
+            if data.base_url.rstrip("/") != video_provider.QUEUE:
+                raise HTTPException(422, "fal 视频服务使用固定队列地址")
+            base_url = video_provider.QUEUE
+        else:
+            base_url = providers.permitted_url(data.base_url)
         if provider.base_url and provider.base_url != base_url and not key:
             raise HTTPException(422, "变更服务商地址时需重新输入 API Key")
         if key is not None:
@@ -143,6 +149,8 @@ def test_provider(provider_id: UUID, request: Request, user: Writer, db: Db):
         raise HTTPException(404, "服务商不存在")
     if not provider.enabled:
         raise HTTPException(409, "服务商已停用")
+    if provider.kind == "fal_video":
+        raise HTTPException(422, "fal 密钥通过实际视频任务验证，提交会产生费用")
     ok = providers.ADAPTERS[provider.kind].check(provider)
     save(db, request, user, "provider.test.ok" if ok else "provider.test.failed", provider.id)
     return {"ok": ok, "mock": provider.kind == "mock"}
@@ -157,6 +165,9 @@ def validate_model(db, data):
     provider = db.get(Provider, data.provider_id)
     if not provider:
         raise HTTPException(404, "服务商不存在")
+    if provider.kind == "fal_video":
+        if data.capability != "video.generate" or data.model_id != video_provider.MODEL or data.parameters:
+            raise HTTPException(422, "请使用受支持的 fal Kling 视频模型，并将参数设为 {}")
     if provider.kind == "openai_compatible" and data.capability == "video.generate":
         raise HTTPException(422, "此适配器尚未支持视频生成")
     if set(data.parameters) - {"temperature", "max_tokens", "voice", "speed", "size"}:
@@ -253,3 +264,11 @@ def test_email(request: Request, user: Writer, db: Db):
         ok = True
     save(db, request, user, "email.test.ok" if ok else "email.test.failed", user.id)
     return {"ok": ok}
+
+
+@router.get("/video-usage")
+def video_usage(user: Reader, db: Db):
+    rows = db.execute(select(VideoJob.status, func.count()).where(
+        VideoJob.created_at >= today()
+    ).group_by(VideoJob.status))
+    return dict(rows.all())
