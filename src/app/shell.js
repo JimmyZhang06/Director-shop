@@ -13,20 +13,20 @@ export function mountShell(root) {
     <div class="app-shell relative z-10 flex flex-col overflow-hidden">
 
       <header class="app-header lg:h-16 shrink-0 px-4 lg:px-10 flex items-center justify-between gap-3">
-        <button id="btnBrandHome" class="flex items-center gap-2.5 group">
+        <button id="btnBrandHome" class="floating-pill brand-pill flex items-center gap-2.5">
           <span class="font-serif tracking-[0.26em] text-[15px] text-ink-primary font-normal">DIRECTOR</span>
           <span class="hidden sm:inline-block text-[11px] text-ink-secondary/80 font-light">小店导演</span>
         </button>
 
         <!-- 3-Step Core Flow -->
-        <nav class="stage-nav milk-pill rounded-full p-1 flex items-center gap-0.5" role="tablist" aria-label="创作步骤">
+        <nav class="stage-nav floating-pill p-1 flex items-center gap-0.5" role="tablist" aria-label="创作步骤">
           <button data-stage="chat" class="stage-btn px-4 py-1.5 rounded-full text-xs transition-all">1 聊想法</button>
           <button data-stage="editor" class="stage-btn px-4 py-1.5 rounded-full text-xs transition-all">2 改分镜</button>
           <button data-stage="production" class="stage-btn px-4 py-1.5 rounded-full text-xs transition-all">3 看成片</button>
         </nav>
 
         <!-- Minimal Budget Status Pill -->
-        <button data-bubble="profile" class="bubble-trigger hidden sm:inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full milk-pill text-[11px] font-mono text-ink-secondary hover:text-ink-primary transition-colors" title="查看预算与小店档案">
+        <button data-bubble="profile" class="bubble-trigger hidden sm:inline-flex items-center gap-2 px-3.5 py-1.5 floating-pill text-[11px] font-mono text-ink-secondary hover:text-ink-primary transition-colors" title="查看预算与小店档案">
           <span class="w-1.5 h-1.5 rounded-full bg-warm-sage"></span>
           <span id="topBudgetText">¥0 / ¥100</span>
         </button>
