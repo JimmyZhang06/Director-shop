@@ -289,7 +289,7 @@ docker compose -p director-platform exec api \
 4. 在「能力路由」中为 llm.chat 配置默认模型，可选配置备用模型。
 5. 在「角色额度」中为需要使用云端对话的工作空间角色配置正数 daily_limit。
 
-连接测试使用 GET {base_url}/models；实际聊天调用使用 POST {base_url}/chat/completions，要求模型返回 JSON 对象。当前适配器主要读取 temperature 和 max_tokens 参数。
+连接测试使用 GET {base_url}/models；实际聊天调用使用 POST {base_url}/chat/completions，要求模型返回 JSON 对象。当前适配器主要读取 temperature 和 max_tokens 参数。模型参数字段允许 temperature、max_tokens、voice、speed、size；当前聊天适配器实际只读取 temperature 和 max_tokens。\n\n云端 LLM 的结构化操作目前仅支持 update_shot，且只能修改已有镜头的 duration、cameraMotion、lighting、script、prompt。当前不支持由 AI 新增 / 删除 / 排序镜头，也不支持修改 role、shotSize、transition、image、altImage。
 
 AI_PROVIDER_ORIGINS 用于限制可访问的服务商 HTTPS 来源。默认仅允许 https://api.openai.com；自定义服务商需将其来源加入白名单。服务商密钥使用 CREDENTIAL_ENCRYPTION_KEY 对应的 Fernet 密钥加密保存。
 
@@ -461,9 +461,13 @@ API 前缀为 /api/v1。完整请求与响应结构可在启动服务后通过 /
 | PUT | /projects/{project_id}/storyboard | 保存分镜新版本 |
 | POST | /projects/{project_id}/chat | 调用 llm.chat 修改分镜 |
 | GET / POST | /projects/{project_id}/videos | 查询 / 提交视频任务 |
-| GET / POST / PUT | /admin/providers、/admin/models | 管理服务商和模型 |
-| GET / PUT | /admin/routes/{capability} | 查询 / 配置能力路由 |
-| GET / PUT | /admin/policies | 查询 / 配置角色日额度 |
+| GET | /admin/providers、/admin/models | 查询服务商和模型 |
+| POST | /admin/providers、/admin/models | 新建服务商和模型 |
+| PUT | /admin/providers/{provider_id}、/admin/models/{model_id} | 更新服务商和模型 |
+| GET | /admin/routes | 查询能力路由 |
+| PUT | /admin/routes/{capability} | 配置能力主模型和备用模型 |
+| GET | /admin/policies | 查询角色日额度 |
+| PUT | /admin/policies/{capability}/{role} | 配置指定能力和角色的日额度 |
 | GET | /admin/audit | 查看审计记录 |
 | GET | /admin/email | 查看邮件配置 |
 | POST | /admin/email/test | 发送测试邮件 |
