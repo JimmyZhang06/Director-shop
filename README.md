@@ -24,6 +24,7 @@ DIRECTOR 是面向小店经营者的短视频创作工作台。用户可以从�
 ## 目录
 
 - [功能状态与边界](#功能状态与边界)
+- [导演 Agent 设计](#导演-agent-设计)
 - [页面截图](#页面截图)
 - [技术架构](#技术架构)
 - [快速开始](#快速开始)
@@ -66,6 +67,14 @@ DIRECTOR 是面向小店经营者的短视频创作工作台。用户可以从�
 - 云端语音识别、语音合成和实时语音导演。
 - 多镜头自动拼接、配音、字幕渲染和整片 MP4 导出。
 - SSE 实时事件推送、云端素材归档和供应商账单对账。
+
+## 导演 Agent 设计
+
+当前云端导演 Agent 采用受约束的结构化分镜修改方式：接收自然语言指令，由 Mock / OpenAI 兼容模型生成 JSON 操作，经服务端 Schema、权限和版本校验后写入分镜版本。它目前不是具备自主工具规划、多模态检索或生图 / 视频调用能力的完整 Agent。
+
+详细设计、当前输入输出契约、执行时序、权限边界、工具接入规划和评测路线见：
+
+- [DIRECTOR Agent 设计说明](docs/DIRECTOR_AGENT_DESIGN.md)
 
 ## 页面截图
 
@@ -554,7 +563,9 @@ python3 backend/tests/admin_smoke.py
 │   ├── assets/                  # 示例视觉素材
 │   ├── styles/                  # 主样式与天光主题
 │   └── main.js                  # 前端入口
-├── docs/screenshots/            # README 页面截图
+├── docs/
+│   ├── DIRECTOR_AGENT_DESIGN.md # 导演 Agent 当前实现与演进设计
+│   └── screenshots/             # README 页面截图
 ├── public/                      # 图标等静态资源
 ├── docker-compose.yml
 ├── package.json
