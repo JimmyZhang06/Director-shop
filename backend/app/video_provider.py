@@ -10,6 +10,7 @@ from .providers import ProviderError, cipher
 
 QUEUE = "https://queue.fal.run"
 MODEL = "fal-ai/kling-video/v3/standard/text-to-video"
+IMAGE_MODEL = "fal-ai/kling-video/v3/standard/image-to-video"
 REQUESTS = QUEUE + "/fal-ai/kling-video/requests"
 
 
@@ -32,10 +33,16 @@ def call(provider, method, url, **kwargs):
         raise ProviderError("fal request failed") from exc
 
 
-def submit(provider, prompt):
-    data = call(provider, "POST", f"{QUEUE}/{MODEL}",
-                json={"prompt": prompt, "duration": "5", "aspect_ratio": "9:16",
-                      "generate_audio": False, "enable_safety_checker": True})
+def submit(provider, prompt, *, model=MODEL, duration=5, aspect_ratio="9:16", image=None):
+    payload = {"prompt": prompt, "duration": str(duration), "aspect_ratio": aspect_ratio,
+               "generate_audio": False, "enable_safety_checker": True}
+    if model == IMAGE_MODEL:
+        if image is None:
+            raise VideoRejected("reviewed keyframe unavailable")
+        payload["start_image_url"] = image
+        # Kling image-to-video inherits the input frame's aspect ratio.
+        payload.pop("aspect_ratio")
+    data = call(provider, "POST", f"{QUEUE}/{model}", json=payload)
     remote_id = data.get("request_id") if isinstance(data, dict) else None
     if not isinstance(remote_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", remote_id):
         raise ProviderError("invalid fal request id")

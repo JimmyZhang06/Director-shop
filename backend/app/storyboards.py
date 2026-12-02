@@ -24,6 +24,8 @@ class Shot(BaseModel):
     prompt: Prompt
     image: Picture
     altImage: Picture
+    image_prompt: Prompt | None = None
+    video_prompt: Prompt | None = None
 
 
 class StoryboardInput(BaseModel):
@@ -45,6 +47,8 @@ class Changes(BaseModel):
     lighting: ShortText | None = None
     script: Script | None = None
     prompt: Prompt | None = None
+    image_prompt: Prompt | None = None
+    video_prompt: Prompt | None = None
 
 
 class Operation(BaseModel):
@@ -66,4 +70,4 @@ class AgentReply(BaseModel):
             if operation.shot_id not in by_id or not changes:
                 raise ValueError("无效的镜头操作")
             by_id[operation.shot_id].update(changes)
-        return StoryboardInput(shots=list(by_id.values())).model_dump()["shots"]
+        return StoryboardInput(shots=list(by_id.values())).model_dump(exclude_none=True)["shots"]

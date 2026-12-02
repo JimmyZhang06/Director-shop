@@ -17,7 +17,7 @@ DIRECTOR 是面向小店经营者的短视频创作工作台。用户可以从�
 - **浏览器端创作原型**：预设店铺、导演对话演示、分镜编辑、素材工具、时间线预览和 JSON 脚本包导出。
 - **云端项目与生成服务**：账号和工作空间、分镜版本持久化、Mock / OpenAI 兼容的分镜对话，以及基于 fal Queue 的 Kling 单镜头视频生成。
 
-> **当前实现边界：** 当前版本还不是完整的多模态 AI 导演系统。图像生成、服务端语音识别 / 合成、商品目录、历史作品知识库和自动参考片 AI 分析尚未接入。管理后台中出现 image.generate、speech.stt、speech.tts 能力选项，不代表这些能力已有可调用的模型执行链路。详见[功能状态与边界](#功能状态与边界)。
+> **当前交付：** 云端工作台支持商家与商品上下文、导演分镜规划、参考片分析、关键帧审核、单镜视频和语音。接入真实模型前需配置对应服务商、路由与角色额度。整片合成和账单对账见[功能状态与边界](#功能状态与边界)。
 
 ---
 
@@ -30,6 +30,8 @@ DIRECTOR 是面向小店经营者的短视频创作工作台。用户可以从�
 - [技术架构](#技术架构)
 - [快速开始](#快速开始)
 - [云端项目体验](#云端项目体验)
+- [商家档案与商品目录](#商家档案与商品目录)
+- [导演分镜规划](#导演分镜规划)
 - [AI 服务配置](#ai-服务配置)
 - [云端视频生成](#云端视频生成)
 - [数据结构与字段约束](#数据结构与字段约束)
@@ -45,33 +47,24 @@ DIRECTOR 是面向小店经营者的短视频创作工作台。用户可以从�
 | --- | --- | --- |
 | 创作工作台 | 创意简报、导演聊天界面、镜头卡片、分镜编辑、口播修改、镜头排序与删除 | 浏览器端 |
 | 本地导演对话 | 使用前端规则解析部分修改指令，例如镜头时长、运镜和口播调整；不是 LLM 调用 | 浏览器内存 |
-| 云端 AI 导演 | llm.chat 支持 Mock 和 OpenAI 兼容模型；模型按结构化 JSON 返回 update_shot 操作，当前主要用于修改已有镜头 | FastAPI + PostgreSQL |
-| 云端项目 | 创建和读取项目、工作空间隔离、保存分镜版本、恢复对话记录 | PostgreSQL |
-| 云端视频生成 | 对已保存分镜中的单个镜头提交 fal Queue 任务，使用固定 Kling v3 Standard 文本生成视频模型 | fal Queue + video-worker |
-| 本地成片预览 | 时间线播放、画面切换、字幕预览、模拟渲染进度和演示性质的 QC 状态 | 浏览器端；不会合成真实 MP4 |
-| 脚本包导出 | 导出包含简报、分镜字段和审核状态的 JSON 文件 | 浏览器下载 |
-| 素材库 | 上传图片 / 视频、预览、删除；参考视频可在浏览器中抽取 4 张预览帧并应用到当前镜头 | 浏览器 IndexedDB，不上传云端 |
-| 商家记忆 / 小店档案 | 编辑品牌语气、限制项和记忆卡片 | 当前为前端状态，不写入后端数据库，也未注入云端 LLM 上下文 |
-| 参考片拆解 | 展示预设的镜头观察、推断和导演配方；上传参考视频仅做本地抽帧，不会自动调用视觉模型分析 | 演示数据 + 浏览器本地文件 |
-| 表现复盘 | 展示演示留存数据；支持导入 seconds,retention CSV 并在浏览器本地绘制曲线 | 演示数据 + 浏览器 IndexedDB；未接入平台数据分析 API |
-| 语音交互 | 聊天输入可尝试浏览器 Web Speech API 听写；语音 Copilot 面板是交互演示，不是实时语音对话 | 浏览器能力；没有服务端 STT / TTS |
-| AI 管理后台 | 服务商、模型、能力路由、角色日额度、审计日志和邮件测试 | FastAPI + PostgreSQL |
+| 云端 AI 导演 | 支持兼容聊天与独立规划流程。可引用商家、商品和参考片，预览分镜差异后确认 | FastAPI + PostgreSQL |
+| 云端项目 | 工作空间隔离、项目简报、分镜版本、对话与方案记录 | PostgreSQL |
+| 商家与商品 | 店铺事实、品牌偏好、商品资料和商品图片 | PostgreSQL + 私有 S3 兼容存储 |
+| 参考片分析 | 上传 MP4、服务端抽帧、视觉模型分析、按名称或标签检索风格 | FFmpeg + 私有 S3 兼容存储 |
+| 图片和视频 | 关键帧生成与审核，支持文生视频和使用已审核关键帧的图生视频 | fal Queue + Worker |
+| 语音交互 | 云端项目支持录音、可编辑转写、发送文字和按需合成语音 | OpenAI 兼容 STT/TTS |
+| 本地创作 | 本地素材、浏览器听写、预览与脚本包导出 | IndexedDB 和浏览器状态 |
+| AI 管理后台 | 模型配置、能力路由、角色日额度、调用指标和审计 | FastAPI + PostgreSQL |
 
-### 当前尚未实现的能力
+### 后续产品方向
 
-以下内容属于后续产品方向，不应视为当前仓库已具备的功能：
-
-- 生图模型 API 的实际调用、图片生成 / 编辑 / 局部重绘与关键帧审核工作流。
-- 商品目录、SKU、商品图片资产的云端管理。
-- 商家品牌档案、历史作品库、多模态向量检索和创作记忆的后端持久化。
-- 基于真实上传视频的 AI 镜头识别、风格分析和自动导演配方提取。
-- 云端语音识别、语音合成和实时语音导演。
-- 多镜头自动拼接、配音、字幕渲染和整片 MP4 导出。
-- SSE 实时事件推送、云端素材归档和供应商账单对账。
+- 多镜头整片合成、字幕渲染和成片 MP4 导出。
+- 全双工实时语音、SSE 推送及多模态向量检索。
+- 供应商账单对账和商业级视觉质量评测。
 
 ## 导演 Agent 设计
 
-当前云端导演 Agent 采用受约束的结构化分镜修改方式：接收自然语言指令，由 Mock / OpenAI 兼容模型生成 JSON 操作，经服务端 Schema、权限和版本校验后写入分镜版本。它目前不是具备自主工具规划、多模态检索或生图 / 视频调用能力的完整 Agent。
+Milestone 0 的云端聊天由 [Agent Service](backend/app/agent/orchestrator.py) 编排。Mock 或 OpenAI 兼容模型返回现有 JSON 格式，服务端转换为内部 `AgentPlan`，校验镜头字段、权限和项目版本后再保存。Prompt 版本为 `director-storyboard-v1`，服务日志按请求 ID 记录版本、模型和结果。导演规划可以引用经过审核的数据来源，资源生成继续通过独立的用户确认流程提交。
 
 详细设计、当前输入输出契约、执行时序、权限边界、工具接入规划和评测路线见：
 
@@ -254,6 +247,20 @@ docker compose -p director-platform exec api \
 - platform_operator：管理后台只读权限。
 - none：撤销平台角色。
 
+## 商家档案与商品目录
+
+在账号菜单打开「商家与商品」，选择工作空间。所有者和工作空间管理员可编辑商家档案，创作者也可以维护商品、上传商品图片，并在保存商品时将多张图片关联到商品。只读成员可以查看同一工作空间的资料。
+
+对象由 S3 兼容存储托管，PostgreSQL 保存素材类型、大小、归属和存储键。素材内容通过会话鉴权的 API 读取。开发 Compose 使用 SeaweedFS，连接参数见 `backend/.env.example`。已有开发环境需补齐其中的对象存储变量。生产环境使用私有存储桶和受限凭据，并关闭自动建桶。
+
+目录接口包括 `GET/PUT /workspaces/{id}/shop-profile`、`GET/POST /workspaces/{id}/products`、`GET/PUT /workspaces/{id}/products/{product_id}` 和 `GET/POST /workspaces/{id}/assets`。素材上传使用文件原始请求体，类型和名称通过查询参数传入。
+
+## 导演分镜规划
+
+在云端项目保存分镜后，打开「导演分镜规划」。可保存创意简报，选择最多四个已启用的商品，再提交创作指令。规划上下文包括商家档案、所选商品事实、已保存分镜和最近四轮项目对话。空价格、规格和活动等字段不会传给模型。可选已分析参考片，作为风格参考传入。
+
+规划服务可以提出澄清问题、修改已有镜头或生成完整分镜方案。工作台显示版本差异，确认后才写入分镜。若项目版本已经变化，必须重新规划。每次规划使用现有 `llm.chat` 路由和额度，记录 Prompt 版本、所用模型、引用商品、运行状态与执行结果。Mock 支持以选定商品生成示例方案及修改单镜时长。新版规划使用独立的 `/projects/{id}/agent/runs` API，原聊天入口仍可用。
+
 ## AI 服务配置
 
 管理后台入口：/admin。
@@ -273,9 +280,9 @@ docker compose -p director-platform exec api \
 
 | kind | 用途 | 当前状态 |
 | --- | --- | --- |
-| mock | 本地模拟聊天 | 可执行 |
-| openai_compatible | OpenAI 兼容 Chat Completions | 可执行聊天；视频不支持 |
-| fal_video | fal Queue 视频服务 | 可执行固定 Kling 视频任务 |
+| mock | 流程验收 | 聊天、规划、参考片分析、固定语音转写 |
+| openai_compatible | OpenAI 兼容 API | 聊天、视觉分析、语音转写和合成 |
+| fal_video | fal Queue 媒体服务 | FLUX 关键帧、Kling 视频 |
 
 ### Model 配置字段
 
@@ -292,13 +299,12 @@ docker compose -p director-platform exec api \
 
 | capability | 当前执行状态 | 说明 |
 | --- | --- | --- |
-| llm.chat | 已接入 | Mock / OpenAI 兼容聊天模型；支持主备路由 |
-| video.generate | 已接入 | 固定 fal Kling v3 Standard 视频适配器 |
-| image.generate | 预留 | 可见于能力配置，但没有生图 Provider Adapter 和生成 API |
-| speech.stt | 预留 | 没有服务端语音识别调用链路 |
-| speech.tts | 预留 | 没有服务端语音合成调用链路 |
-
-> 不要仅凭后台能够创建模型或配置路由，就将 image.generate、speech.stt、speech.tts 视为可用服务。当前真正的调用入口只有云端 llm.chat 和 video.generate。
+| llm.chat | 已接入 | 兼容聊天与结构化规划 |
+| vision.analyze | 已接入 | 分析参考片抽样帧，需支持图片输入的聊天模型 |
+| image.generate | 已接入 | fal FLUX Kontext 文生图与参考图生成 |
+| video.generate | 已接入 | fal Kling v3 Standard 文生视频和图生视频 |
+| speech.stt | 已接入 | OpenAI 兼容 `/audio/transcriptions` |
+| speech.tts | 已接入 | OpenAI 兼容 `/audio/speech` |
 
 ### OpenAI 兼容聊天模型
 
@@ -308,39 +314,36 @@ docker compose -p director-platform exec api \
 4. 在「能力路由」中为 llm.chat 配置默认模型，可选配置备用模型。
 5. 在「角色额度」中为需要使用云端对话的工作空间角色配置正数 daily_limit。
 
-连接测试使用 GET {base_url}/models；实际聊天调用使用 POST {base_url}/chat/completions，要求模型返回 JSON 对象。当前适配器主要读取 temperature 和 max_tokens 参数。模型参数字段允许 temperature、max_tokens、voice、speed、size；当前聊天适配器实际只读取 temperature 和 max_tokens。\n\n云端 LLM 的结构化操作目前仅支持 update_shot，且只能修改已有镜头的 duration、cameraMotion、lighting、script、prompt。当前不支持由 AI 新增 / 删除 / 排序镜头，也不支持修改 role、shotSize、transition、image、altImage。
+连接测试调用 `GET {base_url}/models`。聊天和视觉分析调用 `POST {base_url}/chat/completions`，要求模型返回 JSON 对象。聊天参数支持 `temperature` 和 `max_tokens`。原聊天入口只允许更新已有镜头，完整分镜方案需使用「导演分镜规划」并由用户确认。
 
 AI_PROVIDER_ORIGINS 用于限制可访问的服务商 HTTPS 来源。默认仅允许 https://api.openai.com；自定义服务商需将其来源加入白名单。服务商密钥使用 CREDENTIAL_ENCRYPTION_KEY 对应的 Fernet 密钥加密保存。
 
 ## 云端视频生成
 
-当前云端视频能力只支持**从已保存的云端分镜选择一个镜头，生成一段 5 秒、9:16、无声视频**，不是整条视频自动合成。
+打开云端项目并保存分镜后，进入「看成片 → AI 镜头生成与记录」。选择一个镜头和生成类型，阅读确认项后提交。Worker 在后台提交任务并查询状态，窗口可以关闭后重新打开。
 
-### 配置步骤
+### 配置模型
 
-1. 在 /admin 新建 Provider：
-   - 名称可自定义，例如 fal · Kling 视频。
-   - kind 选择 fal_video。
-   - API 地址固定为 https://queue.fal.run。
-   - 填入 fal API Key。
-2. 新建 Model：
-   - capability：video.generate。
-   - model_id：fal-ai/kling-video/v3/standard/text-to-video。
-   - parameters：{}。
-3. 在「能力路由」中将该模型设为 video.generate 的主模型。
-4. 在「角色额度」中为需要提交任务的工作空间角色设置正数 daily_limit。
-5. 打开云端项目，先保存当前分镜，再进入「看成片 → AI 镜头生成与记录」。
-6. 选择镜头，勾选付费生成确认项后提交任务。
+在 `/admin` 创建「fal · 图片与视频」服务商，地址为 `https://queue.fal.run`，密钥由服务端加密保存。按所需能力创建以下模型，再配置路由与非零角色日额度。
 
-### 当前视频请求边界
+| 能力 | 模型 ID | 输入 |
+| --- | --- | --- |
+| `image.generate` | `fal-ai/flux-pro/kontext/text-to-image` | 文字提示词 |
+| `image.generate` | `fal-ai/flux-pro/kontext` | 文字与可选流程中的商品参考图 |
+| `video.generate` | `fal-ai/kling-video/v3/standard/text-to-video` | 文字提示词，可选画幅 |
+| `video.generate` | `fal-ai/kling-video/v3/standard/image-to-video` | 当前项目、镜头与分镜版本的已审核关键帧 |
 
-- 每个任务固定请求 5 秒、9:16、无声视频。
-- 当前使用固定模型 fal-ai/kling-video/v3/standard/text-to-video。
-- 发送给模型的文本由镜头 prompt、role、shotSize、cameraMotion、lighting 组合而成。
-- 当前不会把镜头的 image / altImage 预设图上传给 fal，也不是 image-to-video 工作流。
-- 任务由 video-worker 异步提交并轮询 fal Queue；任务状态包括 queued、submitting、processing、completed、failed。
-- 前端在生成记录窗口打开时每 5 秒查询一次状态；当前没有 SSE 推送。
-- 成功结果使用 fal 返回的视频 URL 播放；文件由 fal 托管，访问期限以供应商为准。
+同一能力可将两种输入模式分别设为主备模型，后端按输入类型匹配模型。图片按 9:16 生成。视频支持 3–15 秒，图生视频继承关键帧画幅。生成结果会尝试归档到私有桶，视频归档失败时可通过供应商结果地址查看。生成方案里的图片与视频提示词可以分开调整。旧项目会使用原画面提示词作为回退。
+
+### 参考片与语音
+
+在「商家与商品 → 历史作品与参考片」上传 MP4 并按需分析。可按名称、分析标签或已确认方案关联的商品筛选。视觉模型使用独立的 `vision.analyze` 路由和额度。服务端抽取最多四帧，参考片时长上限为 120 秒。已保存的分析可在导演分镜规划中手动引用。
+
+为 `speech.stt` 和 `speech.tts` 分别配置兼容模型、路由和额度。TTS 模型参数可设置 `voice`，默认 `alloy`。云端语音面板支持录音、确认或编辑转写，再复用云端导演聊天。用户主动请求播报时才调用 TTS。应用不保存源录音。
+
+### 运行指标
+
+管理后台可按能力和模型查看当天调用次数、成功率、平均耗时及供应商上报的 Token。fal 图片模型可选配置 `estimated_usd_per_image`，视频模型可选配置 `estimated_usd_per_second`。这些是已完成任务的预估费用，实际账单以供应商为准。
 
 ### 额度与幂等
 
@@ -373,6 +376,7 @@ AI_PROVIDER_ORIGINS 用于限制可访问的服务商 HTTPS 来源。默认仅�
 | prompt | 字符串，最多 2500 字符 | 镜头画面提示词 |
 | image | 固定枚举 | cafe、florist、limestone、bottle、droplet、skin |
 | altImage | 固定枚举 | 候选画面素材 key，与 image 使用相同枚举 |
+| image_prompt / video_prompt | 可选字符串 | 关键帧与动态视频提示词，兼容旧分镜 |
 
 分镜约束：
 
@@ -532,7 +536,21 @@ python3 backend/tests/admin_smoke.py
 | --- | --- | --- |
 | backend/tests/auth_smoke.py | 邮箱验证、登录、密码重置、会话撤销、工作空间隔离和成员权限 | 本地 Vite、API、Mailpit 均运行 |
 | backend/tests/admin_smoke.py | 平台管理员 / 运营角色、Provider 密钥加密、主备路由、额度、云端项目、分镜版本和 Mock 对话 | 本地 Docker Compose 开发环境；会创建测试账号并写入测试配置 |
-| backend/tests/video_smoke.py | 视频接口权限、额度、幂等、Worker 状态流转和 fal HTTP 请求协议 | 专用测试数据库；在 API 容器运行，测试期间停止 video-worker |
+| backend/tests/catalog_smoke.py | 商家档案、商品、私有素材、上传校验和跨空间拒绝 | API 容器内运行，使用独立测试数据库和可用的 S3 兼容存储 |
+| backend/tests/planner_smoke.py | 项目简报、商品上下文、计划预览、确认、取消、版本保护和执行轨迹 | API 容器内运行，使用独立测试数据库 |
+| backend/tests/agent_smoke.py | 旧接口格式、模糊指令、无效操作、幂等重放与工作空间隔离 | 已迁移的独立测试数据库，在 API 容器运行 |
+| backend/tests/reference_smoke.py | 实际抽帧、私有视频读取、Mock 分析和额度 | 专用数据库与 S3 兼容存储 |
+| backend/tests/image_smoke.py | 关键帧任务、商品图、审核和视频资格 | 专用数据库与 S3 兼容存储 |
+| backend/tests/speech_smoke.py | 音频规范化、转写、合成协议与额度 | 专用数据库，模拟供应商响应 |
+| backend/tests/agent_eval.py | 58 个确定性导演契约案例 | API 容器，无外部调用 |
+| backend/tests/video_smoke.py | 视频接口权限、额度、幂等、Worker 状态流转和 fal HTTP 请求协议 | 在 API 容器运行，测试数据库独立于正常 Worker |
+
+Agent 专项测试可在临时数据库中运行。将 `DATABASE_URL` 指向已创建且与开发数据隔离的测试库。
+
+~~~bash
+docker compose -p director-platform exec -T -e DATABASE_URL api \
+  sh -c 'alembic upgrade head && python -' < backend/tests/agent_smoke.py
+~~~
 
 视频专项测试通过 Mock HTTP 响应验证 fal 请求协议，不需要真实 fal API Key，也不会产生真实视频生成费用。它会写入视频模型路由和角色额度，必须使用独立测试数据库。
 
@@ -544,7 +562,9 @@ python3 backend/tests/admin_smoke.py
 │   ├── app/
 │   │   ├── auth.py              # 邮箱验证、登录、会话
 │   │   ├── workspaces.py        # 工作空间与成员管理
-│   │   ├── projects.py          # 云端项目、分镜版本、AI 对话
+│   │   ├── projects.py          # 云端项目、分镜与聊天 API
+│   │   ├── project_store.py     # 项目访问权限与版本读写
+│   │   ├── agent/              # 云端对话编排、内部计划与版本化 Prompt
 │   │   ├── storyboards.py       # 分镜 Schema 与结构化操作校验
 │   │   ├── providers.py         # Provider 加密、LLM 适配器和路由
 │   │   ├── admin.py             # AI 管理后台 API

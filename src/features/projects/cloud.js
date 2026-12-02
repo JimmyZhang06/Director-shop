@@ -1,3 +1,4 @@
+import { initPlanner } from './planner.js';
 import { state, loadPreset } from '../../app/state.js';
 import { ASSETS } from '../../data/assets.js';
 import { projects } from '../../services/project-api.js';
@@ -9,13 +10,14 @@ const assetKeys = new Map(Object.entries(ASSETS).map(([key, url]) => [url, key])
 const writableRoles = ['workspace_owner', 'workspace_admin', 'creator', 'editor'];
 
 function serializeShots() {
-  return state.shots.map(({ id, role, duration, shotSize, cameraMotion, transition, lighting, script, prompt, image, altImage }) => {
+  return state.shots.map(({ id, role, duration, shotSize, cameraMotion, transition, lighting, script, prompt, image, altImage, image_prompt, video_prompt }) => {
     if (!assetKeys.has(image) || !assetKeys.has(altImage)) {
       throw new Error('当前分镜含本地上传图。云端分镜现阶段支持预设图，请先切换到预设画面。');
     }
     return {
       id, role, duration, shotSize, cameraMotion, transition, lighting, script, prompt,
       image: assetKeys.get(image), altImage: assetKeys.get(altImage),
+      ...(image_prompt != null ? { image_prompt } : {}), ...(video_prompt != null ? { video_prompt } : {}),
     };
   });
 }
@@ -132,6 +134,7 @@ export function initCloudProjects(renderAll, stopPlayback) {
         </label>
         <div class="flex flex-wrap gap-2">
           <button type="button" data-open class="voice-orb cloud-project-action px-4 text-sm text-white">打开项目</button>
+          <button type="button" data-planner class="account-option">导演分镜规划</button>
           <button type="button" data-save class="floating-pill cloud-project-action px-4 text-sm">保存当前分镜</button>
         </div>
       </section>
@@ -152,13 +155,31 @@ export function initCloudProjects(renderAll, stopPlayback) {
   const create = dialog.querySelector('[data-create]');
   const open = dialog.querySelector('[data-open]');
   const save = dialog.querySelector('[data-save]');
-  const controls = [workspace, list, create, open, save];
+  const planner = dialog.querySelector('[data-planner]');
+  const openPlanner = initPlanner({
+    saved: hasSavedStoryboard,
+    async refreshProject(id) {
+      const detail = await projects.get(id);
+      applyProject(detail);
+      renderAll();
+    },
+  });
+  planner.addEventListener('click', () => {
+    if (state.cloudProject?.busy || !hasSavedStoryboard()) {
+      status.textContent = '请先保存当前分镜。';
+      return;
+    }
+    dialog.close();
+    openPlanner();
+  });
+  const controls = [workspace, list, create, open, save, planner];
 
   function updateControls() {
     const role = state.workspaces.find(item => item.id === workspace.value)?.role;
     create.disabled = !writableRoles.slice(0, 3).includes(role);
     open.disabled = !list.value;
     save.disabled = !writableRoles.includes(state.cloudProject?.role);
+    planner.disabled = !writableRoles.slice(0, 3).includes(state.cloudProject?.role);
   }
 
   async function refreshList() {

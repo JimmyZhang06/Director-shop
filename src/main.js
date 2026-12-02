@@ -12,6 +12,7 @@ import { mountShell } from './app/shell.js';
 import { initCustomSelects } from './shared/select.js';
 import { initMobileTools } from './features/panels/mobile-tools.js';
 import { initMobileKeyboard } from './app/mobile-keyboard.js';
+import { initCatalog } from './features/catalog/catalog.js';
 import { initAccount } from './features/auth/account.js';
 import { canLeaveCloudProject, initCloudProjects } from './features/projects/cloud.js';
 
@@ -25,6 +26,7 @@ if (['/admin', '/admin/'].includes(window.location.pathname)) {
   const openCloud = initCloudProjects(renderAll, stopPlayback);
   initAccount(document.getElementById('btnAccount'), {
     openCloud,
+    openCatalog: initCatalog(),
     resetCloud() {
       if (!state.cloudProject) return;
       stopPlayback();

@@ -1,7 +1,8 @@
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, CheckConstraint, Date, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, Date, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -148,9 +149,139 @@ class VideoJob(Base):
     shot_id: Mapped[str] = mapped_column(String(48))
     prompt: Mapped[str] = mapped_column(Text)
     provider_id: Mapped[UUID] = mapped_column(ForeignKey("ai_providers.id"))
+    model_id: Mapped[UUID | None] = mapped_column(ForeignKey("ai_models.id"))
+    model_path: Mapped[str | None] = mapped_column(String(160))
+    keyframe_asset_id: Mapped[UUID | None] = mapped_column(ForeignKey("assets.id"))
+    asset_id: Mapped[UUID | None] = mapped_column(ForeignKey("assets.id"))
+    duration_seconds: Mapped[int | None]
+    aspect_ratio: Mapped[str | None] = mapped_column(String(5))
     status: Mapped[str] = mapped_column(String(20), index=True)
     remote_id: Mapped[str | None] = mapped_column(String(100))
     video_url: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     next_poll: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     __table_args__ = (UniqueConstraint("project_id", "user_id", "request_key"),)
+
+
+class ShopProfile(Base):
+    __tablename__ = "shop_profiles"
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    details: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Product(Base):
+    __tablename__ = "products"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    details: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Asset(Base):
+    __tablename__ = "assets"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[UUID | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(120))
+    storage_key: Mapped[str] = mapped_column(String(100), unique=True)
+    mime_type: Mapped[str] = mapped_column(String(40))
+    file_size: Mapped[int]
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ProductAsset(Base):
+    __tablename__ = "product_assets"
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"), primary_key=True)
+    asset_id: Mapped[UUID] = mapped_column(ForeignKey("assets.id"), primary_key=True)
+
+
+class ProjectBrief(Base):
+    __tablename__ = "project_briefs"
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    details: Mapped[dict] = mapped_column(JSON)
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"), index=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    request_key: Mapped[UUID]
+    expected_revision: Mapped[int]
+    input: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(32))
+    prompt_version: Mapped[str] = mapped_column(String(40))
+    model_id: Mapped[UUID | None] = mapped_column(ForeignKey("ai_models.id"))
+    plan: Mapped[dict | None] = mapped_column(JSON)
+    error_code: Mapped[str | None] = mapped_column(String(40))
+    applied_revision: Mapped[int | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint("project_id", "user_id", "request_key"),)
+
+
+class AgentToolCall(Base):
+    __tablename__ = "agent_tool_calls"
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("agent_runs.id"), primary_key=True)
+    sequence: Mapped[int] = mapped_column(primary_key=True)
+    tool_name: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(20))
+    output_summary: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ReferenceAnalysis(Base):
+    __tablename__ = "reference_analyses"
+    asset_id: Mapped[UUID] = mapped_column(ForeignKey("assets.id"), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(20))
+    details: Mapped[dict | None] = mapped_column(JSON)
+    model_id: Mapped[UUID | None] = mapped_column(ForeignKey("ai_models.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CapabilityUsage(Base):
+    __tablename__ = "capability_usage"
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    capability: Mapped[str] = mapped_column(String(32), primary_key=True)
+    requests: Mapped[int]
+
+
+class ImageJob(Base):
+    __tablename__ = "image_jobs"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"), index=True)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id"))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    request_key: Mapped[UUID]
+    version: Mapped[int]
+    shot_id: Mapped[str] = mapped_column(String(48))
+    model_id: Mapped[UUID] = mapped_column(ForeignKey("ai_models.id"))
+    model_path: Mapped[str] = mapped_column(String(160))
+    provider_id: Mapped[UUID] = mapped_column(ForeignKey("ai_providers.id"))
+    source_asset_id: Mapped[UUID | None] = mapped_column(ForeignKey("assets.id"))
+    asset_id: Mapped[UUID | None] = mapped_column(ForeignKey("assets.id"))
+    prompt: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    review: Mapped[str] = mapped_column(String(20), default="pending")
+    remote_id: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    next_poll: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint("project_id", "user_id", "request_key"),)
+
+
+class AIInvocation(Base):
+    __tablename__ = "ai_invocations"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    model_id: Mapped[UUID | None] = mapped_column(ForeignKey("ai_models.id"))
+    capability: Mapped[str] = mapped_column(String(32))
+    succeeded: Mapped[bool]
+    elapsed_ms: Mapped[int]
+    tokens: Mapped[int | None]
+    estimated_usd: Mapped[Decimal | None] = mapped_column(Numeric(14, 8))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)

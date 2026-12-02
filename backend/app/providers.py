@@ -7,6 +7,7 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
 
+from .agent.prompts import storyboard_prompt
 from .models import AIModel, AIRoute, Provider
 from .storyboards import AgentReply
 
@@ -48,16 +49,16 @@ class ProviderError(Exception):
 class MockAdapter:
     def chat(self, provider, model, messages, shots):
         text = messages[-1]["content"]
-        target = re.search(r"第\s*(\d+)\s*镜", text)
-        duration = re.search(r"(\d+)\s*秒", text)
-        index = int(target[1]) - 1 if target and len(target[1]) < 4 else -1
-        if 0 <= index < len(shots) and duration and duration[1] in {"2", "3", "4", "5", "6", "7", "8"}:
+        targets = re.findall(r"第\s*([0-9]{1,2})\s*镜", text)
+        durations = re.findall(r"(?<![0-9.])([0-9]+)\s*秒", text)
+        index = int(targets[0]) - 1 if len(targets) == 1 else -1
+        if 0 <= index < len(shots) and len(durations) == 1 and durations[0] in {"2", "3", "4", "5", "6", "7", "8"}:
             return AgentReply.model_validate({
-                "message": f"已将第 {index + 1} 镜调整为 {duration[1]} 秒。",
+                "message": f"已将第 {index + 1} 镜调整为 {durations[0]} 秒。",
                 "operations": [{"op": "update_shot", "shot_id": shots[index]["id"],
-                                "changes": {"duration": int(duration[1])}}],
+                                "changes": {"duration": int(durations[0])}}],
             })
-        return AgentReply(message="开发测试支持调整指定镜头时长，例如「把第 2 镜改为 5 秒」。", operations=[])
+        return AgentReply(message="你想把第几镜改为几秒？例如「把第 2 镜改为 5 秒」。", operations=[])
 
 
     def check(self, provider):
@@ -66,14 +67,7 @@ class MockAdapter:
 
 class OpenAICompatibleAdapter:
     def chat(self, provider, model, messages, shots):
-        url = permitted_url(provider.base_url)
-        system = (
-            "你是短视频分镜导演。只返回符合以下 JSON Schema 的对象。"
-            "只可修改已有镜头；每镜 2 到 8 秒，总时长不超过 120 秒。"
-            "没有修改时返回空 operations。禁止声明已执行生成、上传等外部操作。\n"
-            + json.dumps(AgentReply.model_json_schema(), ensure_ascii=False)
-        )
-        prompt = {"role": "system", "content": system}
+        prompt = {"role": "system", "content": storyboard_prompt()}
         context = {"role": "user", "content": "当前分镜数据：" + json.dumps(shots, ensure_ascii=False)}
         request = {
             "model": model.model_id,
@@ -81,6 +75,10 @@ class OpenAICompatibleAdapter:
             "response_format": {"type": "json_object"},
             "max_tokens": 2000,
         }
+        return self.json_reply(provider, model, request, AgentReply)
+
+    def json_reply(self, provider, model, request, schema):
+        url = permitted_url(provider.base_url)
         temperature = model.parameters.get("temperature")
         if type(temperature) in (float, int) and 0 <= temperature <= 2:
             request["temperature"] = temperature
@@ -98,8 +96,14 @@ class OpenAICompatibleAdapter:
                         body.extend(chunk)
                         if len(body) > 256_000:
                             raise ProviderError("provider response too large")
-            content = json.loads(body)["choices"][0]["message"]["content"]
-            return AgentReply.model_validate_json(content)
+            payload = json.loads(body)
+            content = payload["choices"][0]["message"]["content"]
+            result = schema.model_validate_json(content)
+            usage = payload.get("usage")
+            tokens = usage.get("total_tokens") if isinstance(usage, dict) else None
+            if type(tokens) is int and 0 <= tokens <= 10_000_000:
+                result._provider_tokens = tokens
+            return result
         except (InvalidToken, httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
             raise ProviderError("provider returned an invalid response") from exc
 

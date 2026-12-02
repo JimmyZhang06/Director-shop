@@ -8,12 +8,13 @@ const capabilities = {
   'speech.tts': '语音合成',
   'image.generate': '图像生成',
   'video.generate': '视频生成',
+  'vision.analyze': '参考片分析',
 };
 const roles = {
   workspace_owner: '所有者', workspace_admin: '工作空间管理员',
   creator: '创作者', editor: '编辑者', viewer: '只读成员',
 };
-const kinds = { mock: 'Mock · 开发测试', openai_compatible: 'OpenAI 兼容', fal_video: 'fal · Kling 视频' };
+const kinds = { mock: 'Mock · 开发测试', openai_compatible: 'OpenAI 兼容', fal_video: 'fal · 图片与视频' };
 
 const inputStyle = 'tool-input min-w-0 bg-white/85 text-base sm:text-sm';
 const buttonStyle = 'floating-pill min-h-11 w-fit max-w-full px-4 py-2 text-sm text-ink-primary disabled:opacity-50';
@@ -88,7 +89,7 @@ export async function mountAdmin(root) {
   let writable;
 
   async function refresh() {
-    const keys = ['providers', 'models', 'routes', 'policies', 'audit', 'video-usage'];
+    const keys = ['providers', 'models', 'routes', 'policies', 'audit', 'video-usage', 'ai-usage'];
     if (writable) keys.push('email');
     const results = await Promise.all(keys.map(key => admin.get(key)));
     data = Object.fromEntries(keys.map((key, index) => [key, results[index]]));
@@ -287,7 +288,7 @@ export async function mountAdmin(root) {
     }
 
     const videoUsage = section('admin-video', '视频用量');
-    const usage = data['video-usage'];
+    const usage = data['video-usage', 'ai-usage'];
     const total = Object.values(usage).reduce((count, value) => count + value, 0);
     videoUsage.append(node('p', '今日 UTC', 'text-sm text-ink-secondary'));
     const metrics = node('dl', '', 'grid grid-cols-2 gap-2');
@@ -302,6 +303,13 @@ export async function mountAdmin(root) {
       metrics.append(metric);
     }
     videoUsage.append(metrics);
+
+    const modelUsage = section('模型调用 · 今日 UTC');
+    for (const row of data['ai-usage']) {
+      const success = Math.round(100 * row.succeeded / row.calls);
+      modelUsage.append(node('p', `${capabilities[row.capability] ?? row.capability} · ${row.label ?? '历史任务'} · ${row.calls} 次 · 成功率 ${success}% · 平均 ${row.mean_ms} ms · Token ${row.tokens ?? '未上报'} · 预估 USD ${row.estimated_usd ?? '未配置'}`, 'text-sm'));
+    }
+    if (!data['ai-usage'].length) modelUsage.append(node('p', '今日暂无调用记录', 'text-sm'));
 
     const auditPanel = section('admin-audit', '近期审计', true);
     if (!data.audit.length) auditPanel.append(node('p', '暂无审计记录', 'text-sm text-ink-secondary'));
