@@ -130,6 +130,34 @@ class StoryboardVersion(Base):
     label: Mapped[str] = mapped_column(String(64))
 
 
+class CreationSession(Base):
+    __tablename__ = "creation_sessions"
+    __table_args__ = (UniqueConstraint("created_by", "request_key", name="creation_session_request"),)
+
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    request_key: Mapped[UUID | None]
+    idea: Mapped[str] = mapped_column(Text)
+    brief: Mapped[dict] = mapped_column(JSON)
+    confirmed_script_id: Mapped[UUID | None]
+    confirmed_storyboard_id: Mapped[UUID | None]
+
+
+class CreationRecord(Base):
+    __tablename__ = "creation_records"
+
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20))
+    expected_revision: Mapped[int]
+    source_script_id: Mapped[UUID | None]
+    request: Mapped[dict] = mapped_column(JSON)
+    result: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class ConversationTurn(Base):
     __tablename__ = "conversation_turns"
     project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"), primary_key=True)

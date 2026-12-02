@@ -161,7 +161,8 @@ def confirm_run(project_id: UUID, run_id: UUID, user: CurrentUser, db: Db):
     if project.revision != run.expected_revision:
         raise HTTPException(409, "项目已更新，请重新规划分镜")
     proposed = run.plan["proposed_shots"]
-    if proposed != latest_version(db, project).shots:
+    baseline = latest_version(db, project)
+    if baseline is None or proposed != baseline.shots:
         project.revision += 1
         append_version(db, project, proposed, "已确认的导演方案")
     run.status = "succeeded"

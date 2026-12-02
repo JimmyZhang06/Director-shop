@@ -31,12 +31,13 @@ def build_context(db, project, product_ids, reference_ids=()):
     history = db.scalars(select(ConversationTurn).where(
         ConversationTurn.project_id == project.id, ConversationTurn.revision <= project.revision,
     ).order_by(ConversationTurn.revision.desc()).limit(4)).all()
+    version = latest_version(db, project)
     return {
         "project": {"title": project.title, "brief": brief.details if brief else {}},
         "shop_profile": profile.details if profile else {},
         "products": products,
         "style_references": [{"asset_id": str(asset.id), "name": asset.name, "analysis": report.details}
                              for asset, report in references],
-        "shots": latest_version(db, project).shots,
+        "shots": version.shots if version else [],
         "recent_conversation": [{"user": item.prompt, "director": item.reply} for item in reversed(history)],
     }

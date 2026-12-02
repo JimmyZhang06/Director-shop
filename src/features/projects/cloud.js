@@ -65,6 +65,16 @@ export function hasSavedStoryboard() {
   return Boolean(state.cloudProject && matches(state.cloudProject.saved));
 }
 
+export async function openSavedProject(id, stage) {
+  const detail = await projects.get(id);
+  if (!detail.versions.length) {
+    location.assign(`/create/${detail.id}`);
+    return;
+  }
+  applyProject(detail, { reset: true });
+  if (stage === 'production' || stage === 'editor') state.stage = stage;
+}
+
 export function canLeaveCloudProject() {
   const project = state.cloudProject;
   if (project?.busy) return false;
@@ -210,6 +220,10 @@ export function initCloudProjects(renderAll, stopPlayback) {
     if (!canLeaveCloudProject()) return;
     run(async () => {
       const detail = await projects.get(list.value);
+      if (!detail.versions.length) {
+        location.assign(`/create/${detail.id}`);
+        return;
+      }
       stopPlayback();
       applyProject(detail, { reset: true });
       renderAll();

@@ -45,7 +45,10 @@ def generate_turn(db, project_id, data, user_id, request_id):
         log_event("replayed", request_id, project_id)
         return project_detail(db, project, role)
     require_revision(project, data.expected_revision)
-    shots = latest_version(db, project).shots
+    storyboard = latest_version(db, project)
+    if storyboard is None:
+        raise HTTPException(409, "请先在创作台生成并确认分镜")
+    shots = storyboard.shots
     history = db.scalars(select(ConversationTurn).where(
         ConversationTurn.project_id == project_id, ConversationTurn.revision <= project.revision
     ).order_by(ConversationTurn.revision.desc()).limit(8)).all()

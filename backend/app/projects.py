@@ -68,7 +68,8 @@ def save_storyboard(project_id: UUID, data: SaveInput, user: CurrentUser, db: Db
     project, role = project_access(db, project_id, user.id, EDITORS, lock=True)
     require_revision(project, data.expected_revision)
     shots = data.model_dump(exclude_none=True)["shots"]
-    if shots != latest_version(db, project).shots:
+    baseline = latest_version(db, project)
+    if baseline is None or shots != baseline.shots:
         project.revision += 1
         append_version(db, project, shots, "手动保存")
         db.flush()

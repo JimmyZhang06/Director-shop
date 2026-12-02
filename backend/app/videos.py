@@ -63,6 +63,8 @@ def queue_video(project_id: UUID, data: VideoInput, user: CurrentUser, db: Db):
         return video_view(existing)
     require_revision(project, data.expected_revision)
     version = latest_version(db, project)
+    if version is None:
+        raise HTTPException(409, "请先确认分镜")
     shot = next((item for item in version.shots if item["id"] == data.shot_id), None)
     if shot is None:
         raise HTTPException(422, "已保存分镜中没有该镜头")

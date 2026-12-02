@@ -54,6 +54,8 @@ def queue_image(project_id: UUID, data: ImageInput, user: CurrentUser, db: Db):
         return image_view(existing)
     require_revision(project, data.expected_revision)
     version = latest_version(db, project)
+    if version is None:
+        raise HTTPException(409, "请先确认分镜")
     shot = next((item for item in version.shots if item["id"] == data.shot_id), None)
     if not shot:
         raise HTTPException(422, "已保存分镜中没有该镜头")
@@ -85,7 +87,8 @@ def review_image(project_id: UUID, job_id: UUID, data: ReviewInput, user: Curren
     job = db.get(ImageJob, job_id, with_for_update=True)
     if not job or job.project_id != project.id:
         raise HTTPException(404, "关键帧任务不存在")
-    if job.status != "completed" or not job.asset_id or job.version != latest_version(db, project).number:
+    version = latest_version(db, project)
+    if version is None or job.status != "completed" or not job.asset_id or job.version != version.number:
         raise HTTPException(409, "仅可审核当前分镜版本中已生成的关键帧")
     job.review = data.review
     result = image_view(job)

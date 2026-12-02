@@ -14,13 +14,16 @@ import { initMobileTools } from './features/panels/mobile-tools.js';
 import { initMobileKeyboard } from './app/mobile-keyboard.js';
 import { initCatalog } from './features/catalog/catalog.js';
 import { initAccount } from './features/auth/account.js';
-import { canLeaveCloudProject, initCloudProjects } from './features/projects/cloud.js';
+import { canLeaveCloudProject, initCloudProjects, openSavedProject } from './features/projects/cloud.js';
 
 const root = document.getElementById('app');
 
 if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
   const { mountAdmin } = await import('./features/admin/admin.js');
   mountAdmin(root);
+} else if (window.location.pathname === '/' || /^\/(?:create(?:\/|$)|example\/?$)/.test(window.location.pathname)) {
+  const { mountCreation } = await import('./features/creation/creation.js');
+  mountCreation(root);
 } else {
   const workbench = document.createElement('div');
   mountShell(workbench);
@@ -72,4 +75,10 @@ if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
       syncTools();
     },
   });
+  if (window.location.pathname === '/workbench') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('project')) {
+      openSavedProject(params.get('project'), params.get('stage')).then(renderAll).catch(error => showToast(error.message));
+    }
+  }
 }
