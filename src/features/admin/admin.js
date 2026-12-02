@@ -1,6 +1,7 @@
-import { skyBackground } from '../../app/shell.js';
+import { Activity, ArrowLeft, Boxes, ClipboardList, Gauge, Globe, LayoutGrid, Mail, Plug, Plus, Route, Video, createIcons } from 'lucide';
 import { initCustomSelects } from '../../shared/select.js';
 import { admin } from '../../services/admin-api.js';
+import './admin.css';
 
 const capabilities = {
   'llm.chat': '对话',
@@ -16,23 +17,28 @@ const roles = {
 };
 const kinds = { mock: 'Mock · 开发测试', openai_compatible: 'OpenAI 兼容', fal_video: 'fal · 图片与视频' };
 const pages = {
-  overview: { title: '配置概览', path: '/admin', keys: [] },
-  providers: { title: '服务商', path: '/admin/providers', keys: ['providers', 'provider-options'] },
-  models: { title: '模型', path: '/admin/models', keys: ['models', 'providers', 'provider-options'] },
-  routes: { title: '能力路由', path: '/admin/routes', keys: ['routes', 'models', 'providers'] },
-  quotas: { title: '角色额度', path: '/admin/quotas', keys: ['policies'] },
-  email: { title: '邮件服务', path: '/admin/email', keys: ['email'], writerOnly: true },
-  video: { title: '视频用量', path: '/admin/video-usage', keys: ['video-usage'] },
-  usage: { title: '模型调用', path: '/admin/ai-usage', keys: ['ai-usage'] },
-  audit: { title: '近期审计', path: '/admin/audit', keys: ['audit'] },
+  overview: { title: '配置概览', path: '/admin', keys: [], icon: 'layout-grid' },
+  providers: { title: '服务商', path: '/admin/providers', keys: ['providers', 'provider-options'], icon: 'plug' },
+  origins: { title: '允许来源', path: '/admin/providers/origins', keys: ['provider-options'], icon: 'globe' },
+  models: { title: '模型', path: '/admin/models', keys: ['models', 'providers', 'provider-options'], icon: 'boxes' },
+  routes: { title: '能力路由', path: '/admin/routes', keys: ['routes', 'models', 'providers'], icon: 'route' },
+  quotas: { title: '角色额度', path: '/admin/quotas', keys: ['policies'], icon: 'gauge' },
+  email: { title: '邮件服务', path: '/admin/email', keys: ['email'], icon: 'mail', writerOnly: true },
+  video: { title: '视频用量', path: '/admin/video-usage', keys: ['video-usage'], icon: 'video' },
+  usage: { title: '模型调用', path: '/admin/ai-usage', keys: ['ai-usage'], icon: 'activity' },
+  audit: { title: '近期审计', path: '/admin/audit', keys: ['audit'], icon: 'clipboard-list' },
 };
+const navGroups = [
+  ['', ['overview']],
+  ['AI 配置', ['providers', 'origins', 'models', 'routes', 'quotas']],
+  ['运行与审计', ['email', 'video', 'usage', 'audit']],
+];
 const legacyPages = {
   '#admin-providers': 'providers', '#admin-models': 'models', '#admin-routing': 'routes',
   '#admin-quotas': 'quotas', '#admin-email': 'email', '#admin-video': 'video', '#admin-audit': 'audit',
 };
 
-const inputStyle = 'tool-input min-w-0 bg-white/85 text-base sm:text-sm';
-const buttonStyle = 'floating-pill min-h-11 w-fit max-w-full px-4 py-2 text-sm text-ink-primary disabled:opacity-50';
+const icons = { Activity, ArrowLeft, Boxes, ClipboardList, Gauge, Globe, LayoutGrid, Mail, Plug, Plus, Route, Video };
 
 function node(tag, content, className = '') {
   const element = document.createElement(tag);
@@ -41,9 +47,29 @@ function node(tag, content, className = '') {
   return element;
 }
 
+function icon(name) {
+  const element = node('i', '');
+  element.dataset.adminIcon = name;
+  element.setAttribute('aria-hidden', 'true');
+  return element;
+}
+
+function link(label, href, className = 'admin-button', symbol) {
+  const anchor = node('a', label, className);
+  anchor.href = href;
+  if (symbol) anchor.prepend(icon(symbol));
+  return anchor;
+}
+
+function badge(label, state = '') {
+  const element = node('span', label, 'admin-badge');
+  if (state) element.dataset.state = state;
+  return element;
+}
+
 function field(form, name, title, options = {}) {
-  const label = node('label', title, 'grid min-w-0 content-start gap-1.5 text-sm text-ink-secondary');
-  const control = node(options.choices ? 'select' : 'input', '', inputStyle);
+  const label = node('label', title, options.wide ? 'admin-field admin-field-wide' : 'admin-field');
+  const control = node(options.choices ? 'select' : 'input', '', 'admin-control');
   control.name = name;
   if (options.choices) control.setAttribute('aria-label', title);
   if (options.choices) {
@@ -78,8 +104,7 @@ function setOptions(select, choices, value) {
 }
 
 function action(label, callback, type = 'button') {
-  const button = node('button', label, type === 'submit'
-    ? 'voice-orb min-h-11 w-fit self-end rounded-full px-5 py-2 text-sm text-white disabled:opacity-50' : buttonStyle);
+  const button = node('button', label, type === 'submit' ? 'admin-button admin-button-primary' : 'admin-button');
   button.type = type;
   if (callback) button.addEventListener('click', callback);
   return button;
@@ -91,28 +116,46 @@ export async function mountAdmin(root) {
   const page = legacy ?? Object.keys(pages).find(key => pages[key].path === path);
   if (legacy) history.replaceState(history.state, '', pages[legacy].path + location.search);
   const title = page === 'overview' ? '管理后台' : pages[page]?.title ?? '后台页面不存在';
-  root.className = 'admin-workspace min-h-screen text-ink-primary';
+  root.className = 'admin-workspace';
   document.title = `DIRECTOR · ${title}`;
   root.innerHTML = `
-    ${skyBackground}
-    <main class="relative z-10 mx-auto flex max-w-6xl flex-col gap-5 px-4 pb-8 sm:px-8">
-      <header class="admin-header grid gap-3">
-        <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <h1 class="font-serif text-2xl sm:text-3xl font-normal"></h1>
-          <div class="flex flex-wrap gap-2">
-            <a class="floating-pill inline-flex min-h-11 items-center px-3 text-sm sm:px-4" href="/account">我的账号</a>
-            <a class="floating-pill inline-flex min-h-11 items-center px-3 text-sm sm:px-4" href="/">返回工作台</a>
-          </div>
+    <aside class="admin-sidebar">
+      <div class="admin-sidebar-top">
+        <a href="/admin" class="admin-brand">
+          <img src="/director-atelier-icon.png" alt="" width="34" height="34">
+          <span><strong>小店导演</strong><small>管理后台</small></span>
+        </a>
+        <button class="admin-menu-toggle admin-button" type="button" aria-expanded="false" aria-controls="admin-navigation" hidden>栏目</button>
+      </div>
+      <nav id="admin-navigation" class="admin-navigation" aria-label="管理后台栏目" hidden></nav>
+      <div class="admin-sidebar-links">
+        <a class="admin-section-link" href="/account">我的账号</a>
+        <a class="admin-section-link" href="/">返回工作台</a>
+      </div>
+    </aside>
+    <main class="admin-main">
+      <header class="admin-page-heading">
+        <div>
+          <h1></h1>
+          <p data-description></p>
         </div>
-        <nav class="admin-section-nav hidden gap-1.5 overflow-x-auto rounded-full p-1.5" aria-label="管理后台栏目"></nav>
+        <div class="admin-actions" data-actions></div>
       </header>
-      <p role="status" class="admin-status milk-card rounded-2xl px-4 py-3 text-sm text-ink-secondary">正在检查权限…</p>
-      <div data-content class="grid min-w-0 gap-5"></div>
+      <p role="status" class="admin-status admin-page-status">正在检查权限…</p>
+      <div data-content class="admin-content"></div>
     </main>`;
   const status = root.querySelector('[role="status"]');
   const content = root.querySelector('[data-content]');
-  const navigation = root.querySelector('.admin-section-nav');
-  root.querySelector('h1').textContent = title;
+  const navigation = root.querySelector('.admin-navigation');
+  const menu = root.querySelector('.admin-menu-toggle');
+  const actions = root.querySelector('[data-actions]');
+  const heading = root.querySelector('h1');
+  const description = root.querySelector('[data-description]');
+  heading.textContent = title;
+  menu.addEventListener('click', () => {
+    const expanded = menu.getAttribute('aria-expanded') === 'true';
+    menu.setAttribute('aria-expanded', String(!expanded));
+  });
   initCustomSelects(root);
   let data;
   let writable;
@@ -122,7 +165,16 @@ export async function mountAdmin(root) {
     const results = await Promise.all(keys.map(key => admin.get(key)));
     data = Object.fromEntries(keys.map((key, index) => [key, results[index]]));
     content.replaceChildren();
+    actions.replaceChildren();
+    setHeading(title);
     renderers[page]();
+    createIcons({ icons, nameAttr: 'data-admin-icon' });
+  }
+
+  function setHeading(label, detail = '') {
+    heading.textContent = label;
+    document.title = `DIRECTOR · ${label}`;
+    description.textContent = detail;
   }
 
   async function run(button, operation, { reload = true, feedback = status } = {}) {
@@ -150,55 +202,126 @@ export async function mountAdmin(root) {
   }
 
   function section() {
-    const panel = node('section', '', 'admin-panel milk-card grid min-w-0 content-start gap-4 rounded-[26px] p-4 sm:p-6');
+    const panel = node('section', '', 'admin-panel');
     content.append(panel);
     return panel;
   }
 
-  function editForm(panel, title, populate, save) {
-    const details = node('details', '', 'admin-details rounded-2xl border border-ink-primary/10 bg-white/55 p-3 sm:p-4');
-    details.append(node('summary', title, 'cursor-pointer text-sm font-medium'));
-    const form = node('form', '', 'mt-4 grid min-w-0 gap-3 sm:grid-cols-2');
+  function editForm(panel, title, populate, save, returnPath) {
+    const form = node('form', '', 'admin-form');
+    form.autocomplete = 'off';
     const read = populate(form);
     const button = action('保存', null, 'submit');
-    const feedback = node('p', '', 'admin-status self-center text-sm text-ink-secondary');
+    const footer = node('div', '', 'admin-form-footer');
+    const feedback = node('p', '', 'admin-status');
     feedback.setAttribute('role', 'status');
-    form.append(button, feedback);
+    footer.append(button, feedback);
+    form.append(footer);
+    const snapshot = () => JSON.stringify(Array.from(new FormData(form)));
+    const original = snapshot();
+    const preventDraftLoss = event => {
+      if (form.isConnected && original !== snapshot()) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    if (returnPath) {
+      form.addEventListener('input', () => window.addEventListener('beforeunload', preventDraftLoss));
+      form.addEventListener('change', () => window.addEventListener('beforeunload', preventDraftLoss));
+    }
     form.addEventListener('submit', event => {
       event.preventDefault();
-      run(button, () => save(read(new FormData(form))), { feedback });
+      run(button, async () => {
+        const message = await save(read(new FormData(form)));
+        window.removeEventListener('beforeunload', preventDraftLoss);
+        if (returnPath) history.replaceState(history.state, '', returnPath);
+        return message;
+      }, { feedback });
     });
+    if (returnPath) {
+      panel.append(form);
+      return;
+    }
+    const details = node('details', '', 'admin-details');
+    details.append(node('summary', title));
     details.append(form);
     panel.append(details);
   }
 
   function providerForm(panel, provider = {}) {
     editForm(panel, provider.id ? `编辑 ${provider.name}` : '新增服务商', form => {
+      const { approved_origins: origins, fal_queue: queue } = data['provider-options'];
       field(form, 'name', '名称', { value: provider.name, maxLength: 120 });
       const kind = field(form, 'kind', '适配器', {
-        choices: kinds, value: provider.kind ?? 'mock', disabled: Boolean(provider.id),
+        choices: kinds, value: provider.kind ?? 'openai_compatible', disabled: Boolean(provider.id),
       });
       const url = field(form, 'base_url', 'HTTPS 地址', {
-        type: 'url', value: provider.base_url, placeholder: 'https://api.openai.com/v1',
+        type: 'url', value: provider.base_url, placeholder: 'https://api.openai.com/v1', wide: true,
       });
+      url.spellcheck = false;
+      url.setAttribute('aria-describedby', 'admin-provider-address');
+      const addressHelp = node('div', '', 'admin-address-help');
+      const address = node('p', '');
+      address.id = 'admin-provider-address';
+      address.setAttribute('aria-live', 'polite');
+      const originsLink = link('查看允许来源', pages.origins.path, 'admin-text-link');
+      originsLink.target = '_blank';
+      originsLink.rel = 'noopener';
+      addressHelp.append(address, originsLink);
+      form.append(addressHelp);
       const key = field(form, 'api_key', 'API Key', {
-        type: 'password', maxLength: 4096, placeholder: provider.key_mask ?? '',
+        type: 'password', maxLength: 4096, placeholder: provider.key_mask ?? '', wide: true,
       });
+      if (provider.key_mask) {
+        const hint = node('small', '密钥已加密保存，留空可保留原密钥。更换地址时，请重新输入。', 'admin-muted');
+        key.closest('label').append(hint);
+      }
       field(form, 'timeout_seconds', '超时（秒）', {
         type: 'number', min: 1, max: 30, value: provider.timeout_seconds ?? 15,
       });
       enabledField(form, provider.enabled);
+      let compatibleUrl = kind.value === 'openai_compatible' ? url.value : '';
+
+      function updateAddress() {
+        addressHelp.dataset.state = '';
+        if (kind.value === 'fal_video') {
+          address.textContent = 'fal 使用固定队列地址。';
+          return;
+        }
+        const value = url.value.trim();
+        if (!value) {
+          address.textContent = '填写服务商提供的 HTTPS 基础地址。';
+          return;
+        }
+        let parsed;
+        try { parsed = new URL(value); } catch { /* The form will show the address hint. */ }
+        const origin = value.match(/^https:\/\/[^/?#]+/i)?.[0].toLowerCase();
+        if (!parsed || !origin || parsed.username || parsed.password || parsed.search || parsed.hash) {
+          address.textContent = '请填写有效的 HTTPS 基础地址，不含凭据、查询参数或片段。';
+          addressHelp.dataset.state = 'warning';
+        } else if (!origins.includes(origin)) {
+          address.textContent = '此来源还未获准。添加到服务器白名单后可以保存。';
+          addressHelp.dataset.state = 'warning';
+        } else {
+          address.textContent = '此 HTTPS 来源已获准。';
+          addressHelp.dataset.state = 'approved';
+        }
+      }
 
       function updateFields() {
         const mock = kind.value === 'mock';
         url.disabled = key.disabled = mock;
+        url.closest('label').hidden = key.closest('label').hidden = addressHelp.hidden = mock;
         url.readOnly = kind.value === 'fal_video';
-        const queue = data['provider-options'].fal_queue;
-        if (url.readOnly) url.value = queue;
-        else if (url.value === queue) url.value = '';
+        url.value = url.readOnly ? queue : compatibleUrl;
         key.required = !mock && !provider.key_mask;
+        updateAddress();
       }
       kind.addEventListener('change', updateFields);
+      url.addEventListener('input', () => {
+        compatibleUrl = url.value;
+        updateAddress();
+      });
       updateFields();
       return values => ({
         name: values.get('name'), kind: kind.value, base_url: values.get('base_url')?.trim() || null,
@@ -206,7 +329,7 @@ export async function mountAdmin(root) {
         timeout_seconds: Number(values.get('timeout_seconds')), enabled: values.get('enabled') === 'on',
       });
     }, body => admin.save(provider.id ? `providers/${provider.id}` : 'providers', body, provider.id ? 'PUT' : 'POST')
-      .then(() => '服务商配置已保存'));
+      .then(() => '服务商配置已保存'), pages.providers.path);
   }
 
   function modelForm(panel, model = {}) {
@@ -224,7 +347,7 @@ export async function mountAdmin(root) {
       const modelId = field(form, 'model_id', '供应商模型 ID', { value: model.model_id, maxLength: 160 });
       const falModelId = field(form, 'fal_model_id', 'fal 模型 ID', { choices: {} });
       field(form, 'parameters', '模型参数（JSON）', {
-        value: JSON.stringify(model.parameters ?? {}), maxLength: 4000,
+        value: JSON.stringify(model.parameters ?? {}), maxLength: 4000, wide: true,
       });
       enabledField(form, model.enabled);
 
@@ -264,11 +387,11 @@ export async function mountAdmin(root) {
         };
       };
     }, body => admin.save(model.id ? `models/${model.id}` : 'models', body, model.id ? 'PUT' : 'POST')
-      .then(() => '模型配置已保存'));
+      .then(() => '模型配置已保存'), pages.models.path);
   }
 
   function routeForm(panel, capability, route, options) {
-    editForm(panel, capabilities[capability], form => {
+    editForm(panel, '编辑路由', form => {
       field(form, 'primary_model_id', '默认模型', {
         choices: { '': '请选择', ...options }, value: Object.hasOwn(options, route?.primary_model_id) ? route.primary_model_id : '',
       });
@@ -281,68 +404,142 @@ export async function mountAdmin(root) {
     }, body => admin.save(`routes/${capability}`, body).then(() => '路由配置已保存'));
   }
 
-  function renderOverview() {
+  function editor(records, listPath, noun, showForm) {
+    const id = new URLSearchParams(location.search).get('edit');
+    if (!id) return false;
+    setHeading(id === 'new' ? `新增${noun}` : `编辑${noun}`);
+    actions.append(link('返回列表', listPath, 'admin-button', 'arrow-left'));
     const panel = section();
-    panel.append(node('h2', 'AI 配置顺序', 'font-serif text-xl font-normal'));
-    const steps = node('ol', '', 'grid gap-2 sm:grid-cols-2');
+    panel.classList.add('admin-editor');
+    if (!writable) {
+      panel.append(node('p', '此操作需要平台管理员权限。', 'admin-muted'));
+    } else {
+      const record = id === 'new' ? {} : records.find(item => item.id === id);
+      if (record) showForm(panel, record);
+      else panel.append(node('p', `${noun}不存在，请返回列表重新选择。`, 'admin-muted'));
+    }
+    return true;
+  }
+
+  function recordRow(panel, name, details, state, symbol) {
+    const row = node('article', '', 'admin-record');
+    const mark = node('div', '', 'admin-record-icon');
+    mark.append(icon(symbol));
+    const info = node('div', '', 'admin-record-copy');
+    info.append(node('h2', name));
+    for (const detail of details.filter(Boolean)) info.append(node('p', detail));
+    const controls = node('div', '', 'admin-record-actions');
+    row.append(mark, info, state, controls);
+    panel.append(row);
+    return { row, controls };
+  }
+
+  function table(panel, caption, columns, rows, empty) {
+    if (!rows.length) {
+      panel.append(node('p', empty, 'admin-muted'));
+      return;
+    }
+    const wrapper = node('div', '', 'admin-table-scroll');
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute('role', 'region');
+    wrapper.setAttribute('aria-label', caption);
+    const grid = node('table', '', 'admin-table');
+    const header = grid.createTHead().insertRow();
+    for (const label of columns) {
+      const column = node('th', label);
+      column.scope = 'col';
+      header.append(column);
+    }
+    const body = grid.createTBody();
+    for (const values of rows) {
+      const row = body.insertRow();
+      for (const value of values) row.insertCell().textContent = value;
+    }
+    wrapper.append(grid);
+    panel.append(wrapper);
+  }
+
+  function renderOverview() {
+    setHeading('管理后台', '配置服务连接，选择模型，再开放对应能力。');
+    const panel = section();
+    panel.append(node('h2', 'AI 配置顺序', 'admin-panel-title'));
+    const steps = node('ol', '', 'admin-steps');
     for (const [key, detail] of [
       ['providers', '填写服务商地址和密钥，检查是否连接成功。'],
       ['models', '选择服务商，填写供应商模型 ID 和对应能力。'],
       ['routes', '为需要开放的能力选择默认模型和备用模型。'],
       ['quotas', '给实际使用该能力的工作空间角色设置每日额度。'],
     ]) {
-      const item = node('li', '', 'grid gap-1 rounded-2xl border border-ink-primary/10 bg-white/55 p-4');
-      const link = node('a', pages[key].title, 'text-sm font-semibold underline underline-offset-4');
-      link.href = pages[key].path;
-      item.append(link, node('p', detail, 'text-sm text-ink-secondary'));
+      const item = node('li', '');
+      item.append(link(pages[key].title, pages[key].path, 'admin-text-link'), node('p', detail, 'admin-muted'));
       steps.append(item);
     }
     panel.append(steps);
   }
 
   function renderProviders() {
+    if (editor(data.providers, pages.providers.path, '服务商', providerForm)) return;
+    setHeading('服务商', '管理 API 连接和密钥，查看连接状态。');
+    actions.append(link('查看允许来源', pages.origins.path, 'admin-button', 'globe'));
+    if (writable) actions.append(link('新增服务商', `${pages.providers.path}?edit=new`, 'admin-button admin-button-primary', 'plus'));
     const panel = section();
-    const origins = data['provider-options'].approved_origins;
-    panel.append(node('p', origins.length
-      ? `已批准的 OpenAI 兼容来源：${origins.join('、')}`
-      : '服务器还没有批准任何 OpenAI 兼容来源。', 'text-sm text-ink-secondary'));
-    if (!data.providers.length) panel.append(node('p', '暂无服务商', 'text-sm text-ink-secondary'));
-    if (writable) providerForm(panel);
+    if (!data.providers.length) panel.append(node('p', '暂无服务商。添加连接后即可创建模型。', 'admin-muted'));
     for (const provider of data.providers) {
       const state = !provider.enabled ? '已停用' : provider.available ? '已启用' : '配置不可用';
-      panel.append(node('p', `${provider.name} · ${kinds[provider.kind]} · ${state} · ${provider.key_mask ?? '无密钥'}`, 'text-sm'));
+      const { row, controls } = recordRow(panel, provider.name, [kinds[provider.kind], provider.base_url],
+        badge(state, provider.available ? 'success' : provider.enabled ? 'warning' : ''), 'plug');
       if (!writable) continue;
-      providerForm(panel, provider);
+      const edit = link('编辑', `${pages.providers.path}?edit=${encodeURIComponent(provider.id)}`);
+      edit.setAttribute('aria-label', `编辑 ${provider.name}`);
+      controls.append(edit);
       if (provider.enabled && provider.kind !== 'fal_video') {
-        const feedback = node('p', '', 'admin-status text-sm text-ink-secondary');
+        const feedback = node('p', '', 'admin-status admin-record-feedback');
         feedback.setAttribute('role', 'status');
-        const test = action(`测试 ${provider.name}`, () => run(test, async () => {
+        const test = action('测试连接', () => run(test, async () => {
           const result = await admin.save(`providers/${provider.id}/test`, undefined, 'POST');
           const label = result.mock ? 'Mock 测试' : '连接测试';
           return result.ok ? `${label}通过` : result.reason ?? `${label}失败`;
         }, { reload: false, feedback }));
-        panel.append(test, feedback);
+        test.setAttribute('aria-label', `测试 ${provider.name}`);
+        controls.append(test);
+        row.append(feedback);
       }
     }
   }
 
-  function renderModels() {
+  function renderOrigins() {
+    setHeading('允许来源', 'OpenAI 兼容连接的 HTTPS 来源由服务器配置。');
+    actions.append(link('返回服务商', pages.providers.path, 'admin-button', 'arrow-left'));
     const panel = section();
-    if (!data.models.length) panel.append(node('p', '暂无模型', 'text-sm text-ink-secondary'));
-    if (!data.providers.length && writable) {
-      const link = node('a', '先创建服务商，再添加模型', 'text-sm underline underline-offset-4');
-      link.href = pages.providers.path;
-      panel.append(link);
-    }
-    if (writable && data.providers.length) modelForm(panel);
+    const origins = data['provider-options'].approved_origins;
+    if (!origins.length) panel.append(node('p', '服务器尚未批准任何 OpenAI 兼容来源。', 'admin-muted'));
+    for (const origin of origins) recordRow(panel, origin, [], badge('已获准', 'success'), 'globe');
+    panel.append(node('p', '通过服务器的 AI_PROVIDER_ORIGINS 更新此列表。API 路径仍填写在服务商连接中。', 'admin-muted'));
+  }
+
+  function renderModels() {
+    if (data.providers.length && editor(data.models, pages.models.path, '模型', modelForm)) return;
+    setHeading('模型', '按服务商管理模型 ID 和支持的能力。');
+    if (writable && data.providers.length) actions.append(link('新增模型', `${pages.models.path}?edit=new`, 'admin-button admin-button-primary', 'plus'));
+    const panel = section();
+    if (!data.models.length) panel.append(node('p', '暂无模型。', 'admin-muted'));
+    if (!data.providers.length && writable) panel.append(link('先创建服务商，再添加模型', pages.providers.path, 'admin-text-link'));
     for (const model of data.models) {
       const provider = data.providers.find(item => item.id === model.provider_id);
-      panel.append(node('p', `${model.label} · ${provider?.name ?? '未知服务商'} · ${capabilities[model.capability]} · ${model.enabled ? '已启用' : '已停用'}`, 'text-sm'));
-      if (writable) modelForm(panel, model);
+      const state = !model.enabled ? '已停用' : provider?.available ? '已启用' : '服务商不可用';
+      const { controls } = recordRow(panel, model.label, [model.model_id, `${provider?.name ?? '未知服务商'} · ${capabilities[model.capability]}`],
+        badge(state, model.enabled ? provider?.available ? 'success' : 'warning' : ''), 'boxes');
+      if (writable) {
+        const edit = link('编辑', `${pages.models.path}?edit=${encodeURIComponent(model.id)}`);
+        edit.setAttribute('aria-label', `编辑 ${model.label}`);
+        controls.append(edit);
+      }
     }
   }
 
   function renderRoutes() {
+    setHeading('能力路由', '为每项能力选择已启用的默认模型和备用模型。');
+    if (writable) actions.append(link('管理模型', pages.models.path));
     const panel = section();
     const approvedProviders = new Set(data.providers.filter(item => item.available).map(item => item.id));
     for (const [capability, title] of Object.entries(capabilities)) {
@@ -354,25 +551,29 @@ export async function mountAdmin(root) {
         if (!id) return empty;
         return options[id] ?? `${matches.find(item => item.id === id)?.label ?? '模型不可用'}（不可用）`;
       }
-      const summary = route ? `${label(route.primary_model_id, '无默认')} / ${label(route.fallback_model_id, '无备用')}` : '未配置';
-      panel.append(node('p', `${title} · ${summary}`, 'text-sm'));
-      if (!writable) continue;
-      if (available.length) routeForm(panel, capability, route, options);
-      else panel.append(node('p', '此能力暂时没有可用模型', 'text-sm text-ink-secondary'));
-    }
-    if (writable) {
-      const link = node('a', '管理模型', 'text-sm underline underline-offset-4');
-      link.href = pages.models.path;
-      panel.append(link);
+      const row = node('article', '', 'admin-route-row');
+      row.append(node('h2', title, 'admin-panel-title'));
+      const candidates = node('dl', '', 'admin-key-values');
+      for (const [name, value] of [
+        ['默认模型', label(route?.primary_model_id, '未配置')], ['备用模型', label(route?.fallback_model_id, '未配置')],
+      ]) {
+        const item = node('div', '');
+        item.append(node('dt', name), node('dd', value));
+        candidates.append(item);
+      }
+      row.append(candidates);
+      if (writable && available.length) routeForm(row, capability, route, options);
+      else if (writable) row.append(node('p', '此能力暂时没有可用模型。', 'admin-muted'));
+      panel.append(row);
     }
   }
 
   function renderQuotas() {
+    setHeading('角色额度', '按工作空间角色设置各项能力的每日调用上限。');
     const panel = section();
-    if (!data.policies.length) panel.append(node('p', '暂无额度配置', 'text-sm text-ink-secondary'));
-    for (const policy of data.policies) {
-      panel.append(node('p', `${capabilities[policy.capability]} · ${roles[policy.role]} · ${policy.daily_limit} 次/日`, 'text-sm'));
-    }
+    table(panel, '角色额度', ['能力', '工作空间角色', '每日次数'], data.policies.map(policy => [
+      capabilities[policy.capability], roles[policy.role], policy.daily_limit,
+    ]), '暂无额度配置。');
     if (writable) editForm(panel, '设置每日调用次数', form => {
       const capability = field(form, 'capability', '能力', { choices: capabilities, value: 'llm.chat' });
       const role = field(form, 'role', '工作空间角色', { choices: roles, value: 'workspace_owner' });
@@ -391,13 +592,23 @@ export async function mountAdmin(root) {
   }
 
   function renderEmail() {
+    setHeading('邮件服务', '查看用于邮箱注册和密码重置的 SMTP 配置。');
     const panel = section();
     const { configured, host, port, sender, starttls } = data.email;
     if (!configured) {
-      panel.append(node('p', '尚未配置 SMTP。启用邮箱注册、重置密码和测试邮件需要在服务器设置 SMTP。', 'text-sm text-ink-secondary'));
+      panel.append(node('p', '尚未配置 SMTP。请在服务器设置邮件服务。', 'admin-muted'));
       return;
     }
-    panel.append(node('p', `${host}:${port} · ${sender} · ${starttls ? 'STARTTLS' : '无 STARTTLS'}`, 'text-sm'));
+    const values = node('dl', '', 'admin-key-values');
+    for (const [label, value] of [['服务器', `${host}:${port}`], ['发件地址', sender], ['传输加密', starttls ? 'STARTTLS' : '未启用']]) {
+      const item = node('div', '');
+      item.append(node('dt', label), node('dd', value));
+      values.append(item);
+    }
+    panel.append(values);
+    if (['localhost', '127.0.0.1', '::1'].includes(host)) {
+      panel.append(node('p', '当前使用本机地址。请确认 SMTP 运行在 API 所在环境。', 'admin-muted'));
+    }
     const test = action('发送测试邮件到当前账号', () => run(test, async () => {
       const result = await admin.save('email/test', undefined, 'POST');
       return result.ok ? '测试邮件已发送' : '邮件发送失败，请检查服务器 SMTP 的连接和凭据。';
@@ -406,60 +617,65 @@ export async function mountAdmin(root) {
   }
 
   function renderVideo() {
-    const panel = section();
+    setHeading('视频用量', '统计周期为今日 UTC。');
     const usage = data['video-usage'];
     const total = Object.values(usage).reduce((count, value) => count + value, 0);
-    panel.append(node('p', '今日 UTC', 'text-sm text-ink-secondary'));
-    const metrics = node('dl', '', 'grid grid-cols-2 gap-2 sm:grid-cols-4');
+    const metrics = node('dl', '', 'admin-metrics');
     for (const [title, value] of [
       ['已提交', total],
       ['处理中', (usage.queued ?? 0) + (usage.submitting ?? 0) + (usage.processing ?? 0)],
       ['完成', usage.completed ?? 0],
       ['失败', usage.failed ?? 0],
     ]) {
-      const metric = node('div', '', 'rounded-2xl bg-white/65 px-3 py-3');
-      metric.append(node('dt', title, 'text-xs text-ink-secondary'), node('dd', String(value), 'mt-1 font-serif text-xl'));
+      const metric = node('div', '', 'admin-panel');
+      metric.append(node('dt', title), node('dd', String(value)));
       metrics.append(metric);
     }
-    panel.append(metrics);
+    content.append(metrics);
   }
 
   function renderUsage() {
+    setHeading('模型调用', '统计周期为今日 UTC，费用为预估。');
     const panel = section();
-    panel.append(node('p', '今日 UTC', 'text-sm text-ink-secondary'));
-    for (const row of data['ai-usage']) {
-      const success = Math.round(100 * row.succeeded / row.calls);
-      panel.append(node('p', `${capabilities[row.capability] ?? row.capability} · ${row.label ?? '历史任务'} · ${row.calls} 次 · 成功率 ${success}% · 平均 ${row.mean_ms} ms · Token ${row.tokens ?? '未上报'} · 预估 USD ${row.estimated_usd ?? '未配置'}`, 'text-sm'));
-    }
-    if (!data['ai-usage'].length) panel.append(node('p', '今日暂无调用记录', 'text-sm text-ink-secondary'));
+    table(panel, '模型调用记录', ['能力', '模型', '调用次数', '成功率', '平均耗时', 'Token', '预估 USD'], data['ai-usage'].map(row => [
+      capabilities[row.capability] ?? row.capability, row.label ?? '历史任务', row.calls,
+      row.calls ? `${Math.round(100 * row.succeeded / row.calls)}%` : '—',
+      `${row.mean_ms} ms`, row.tokens ?? '未上报', row.estimated_usd ?? '未配置',
+    ]), '今日暂无调用记录。');
   }
 
   function renderAudit() {
+    setHeading('近期审计', '按时间查看配置变更和连接测试。');
     const panel = section();
-    if (!data.audit.length) panel.append(node('p', '暂无审计记录', 'text-sm text-ink-secondary'));
-    for (const item of data.audit) {
-      const timestamp = new Date(item.created_at).toLocaleString();
-      panel.append(node('p', `${timestamp} · ${item.action} · ${item.target}`, 'break-words border-b border-ink-primary/10 pb-3 text-sm text-ink-secondary'));
-    }
+    table(panel, '审计记录', ['时间', '操作', '目标'], data.audit.map(item => [
+      new Date(item.created_at).toLocaleString(), item.action, item.target,
+    ]), '暂无审计记录。');
   }
 
   const renderers = {
-    overview: renderOverview, providers: renderProviders, models: renderModels, routes: renderRoutes,
+    overview: renderOverview, providers: renderProviders, origins: renderOrigins, models: renderModels, routes: renderRoutes,
     quotas: renderQuotas, email: renderEmail, video: renderVideo, usage: renderUsage, audit: renderAudit,
   };
 
   try {
     writable = (await admin.get('me')).role === 'platform_super_admin';
-    for (const [key, item] of Object.entries(pages)) {
-      if (item.writerOnly && !writable) continue;
-      const link = node('a', item.title, 'admin-section-link inline-flex min-h-10 shrink-0 items-center rounded-full px-3 text-sm');
-      link.href = item.path;
-      if (key === page) link.setAttribute('aria-current', 'page');
-      navigation.append(link);
+    for (const [name, keys] of navGroups) {
+      const group = node('div', '', 'admin-nav-group');
+      if (name) group.append(node('p', name, 'admin-nav-label'));
+      for (const key of keys) {
+        const item = pages[key];
+        if (item.writerOnly && !writable) continue;
+        const entry = link(item.title, item.path, 'admin-section-link', item.icon);
+        if (key === page) entry.setAttribute('aria-current', 'page');
+        group.append(entry);
+      }
+      navigation.append(group);
     }
-    navigation.classList.replace('hidden', 'flex');
+    navigation.hidden = false;
+    menu.hidden = false;
+    createIcons({ icons, nameAttr: 'data-admin-icon' });
     if (!page) {
-      status.textContent = '请选择上方的栏目。';
+      status.textContent = '请从栏目导航选择页面。';
       return;
     }
     if (pages[page].writerOnly && !writable) {
@@ -470,9 +686,7 @@ export async function mountAdmin(root) {
     status.textContent = writable ? '' : '运营只读权限';
   } catch (error) {
     if (error.status === 401) {
-      const link = node('a', '登录', 'ml-2 underline underline-offset-4');
-      link.href = '/login';
-      status.replaceChildren('请先登录，再进入管理后台。', link);
+      status.replaceChildren('请先登录，再进入管理后台。', link('登录', '/login', 'admin-text-link'));
     } else {
       status.textContent = error.message;
     }
