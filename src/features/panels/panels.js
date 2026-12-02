@@ -451,4 +451,5 @@ export function initPanels(renderAll, stopPlayback) {
   document.getElementById('btnReturnToStage').addEventListener('click', () => leaveToolPage(renderAll));
   window.addEventListener('popstate', sync);
   sync();
+  return sync;
 }

@@ -97,7 +97,7 @@ Milestone 0 的云端聊天由 [Agent Service](backend/app/agent/orchestrator.py
 
 ### 云端项目
 
-从账号菜单打开云端项目，在工作空间内创建项目、打开已有项目或保存当前分镜。
+从「我的账号」页面打开云端项目，在工作空间内创建项目、打开已有项目或保存当前分镜。
 
 ![工作台中的云端项目对话框](docs/screenshots/cloud-projects-light.jpg)
 
@@ -206,6 +206,8 @@ Vite 将浏览器的同源 /api 请求代理到 FastAPI。
 | 入口 | 默认地址 |
 | --- | --- |
 | 创作工作台 | [http://localhost:5173](http://localhost:5173) |
+| 登录 | [http://localhost:5173/login](http://localhost:5173/login) |
+| 我的账号 | [http://localhost:5173/account](http://localhost:5173/account) |
 | AI 管理后台 | [http://localhost:5173/admin](http://localhost:5173/admin) |
 | OpenAPI 交互文档 | [http://localhost:8000/docs](http://localhost:8000/docs) |
 | 开发邮件收件箱 | [http://localhost:8025](http://localhost:8025) |
@@ -224,7 +226,7 @@ Vite 将浏览器的同源 /api 请求代理到 FastAPI。
 
 ### 2. 创建和保存云端项目
 
-1. 从工作台账号菜单打开「云端项目」。
+1. 在工作台右上角打开「我的账号」，选择「云端项目」。
 2. 选择工作空间。
 3. 输入项目名称，选择当前预设分镜创建项目。
 4. 编辑分镜后点击「保存当前分镜」提交新版本。
@@ -249,7 +251,7 @@ docker compose -p director-platform exec api \
 
 ## 商家档案与商品目录
 
-在账号菜单打开「商家与商品」，选择工作空间。所有者和工作空间管理员可编辑商家档案，创作者也可以维护商品、上传商品图片，并在保存商品时将多张图片关联到商品。只读成员可以查看同一工作空间的资料。
+在「我的账号」页面打开「商家与商品」，选择工作空间。所有者和工作空间管理员可编辑商家档案，创作者也可以维护商品、上传商品图片，并在保存商品时将多张图片关联到商品。只读成员可以查看同一工作空间的资料。
 
 对象由 S3 兼容存储托管，PostgreSQL 保存素材类型、大小、归属和存储键。素材内容通过会话鉴权的 API 读取。开发 Compose 使用 SeaweedFS，连接参数见 `backend/.env.example`。已有开发环境需补齐其中的对象存储变量。生产环境使用私有存储桶和受限凭据，并关闭自动建桶。
 

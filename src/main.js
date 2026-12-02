@@ -22,19 +22,11 @@ if (['/admin', '/admin/'].includes(window.location.pathname)) {
   const { mountAdmin } = await import('./features/admin/admin.js');
   mountAdmin(root);
 } else {
-  mountShell(document.getElementById('app'));
+  const workbench = document.createElement('div');
+  mountShell(workbench);
+  root.replaceChildren(workbench);
   const openCloud = initCloudProjects(renderAll, stopPlayback);
-  initAccount(document.getElementById('btnAccount'), {
-    openCloud,
-    openCatalog: initCatalog(),
-    resetCloud() {
-      if (!state.cloudProject) return;
-      stopPlayback();
-      loadPreset(state.presetKey);
-      state.stage = 'chat';
-      leaveToolPage(renderAll);
-    },
-  });
+  const openCatalog = initCatalog();
   initMobileKeyboard(document.querySelector('.app-shell'));
 
   const d = new Date();
@@ -64,7 +56,20 @@ if (['/admin', '/admin/'].includes(window.location.pathname)) {
   });
 
   loadPreset('cafe');
-  initPanels(renderAll, stopPlayback);
+  const syncTools = initPanels(renderAll, stopPlayback);
   initMobileTools();
-  initCustomSelects(document.getElementById('app'));
+  initCustomSelects(workbench);
+  initAccount(root, workbench, {
+    openCloud,
+    openCatalog,
+    syncTools,
+    stopPlayback,
+    resetCloud() {
+      if (!state.cloudProject) return;
+      stopPlayback();
+      loadPreset(state.presetKey);
+      state.stage = 'chat';
+      syncTools();
+    },
+  });
 }

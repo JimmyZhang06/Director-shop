@@ -1030,6 +1030,37 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
+.account-page {
+  min-height: 100dvh;
+  padding: max(1rem, env(safe-area-inset-top)) clamp(1rem, 5vw, 3rem) max(2.5rem, env(safe-area-inset-bottom));
+}
+
+.account-page [hidden] {
+  display: none;
+}
+
+.account-page-content {
+  max-width: 28rem;
+  margin-top: clamp(2rem, 10vh, 5.5rem);
+}
+
+.account-page[data-route='/account'] .account-page-content {
+  max-width: 40rem;
+  margin-top: clamp(2rem, 8vh, 4rem);
+}
+
+.account-page-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: .5rem;
+}
+
+.account-page-content > .account-status:not(:empty) {
+  padding: .75rem 1rem;
+  border-radius: .875rem;
+  background: #ffffffb8;
+}
+
 .account-dialog {
   width: min(calc(100% - 32px), 28rem);
   max-height: calc(100dvh - 32px);

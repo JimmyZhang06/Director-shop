@@ -41,7 +41,7 @@ export function mountShell(root) {
             <span class="w-1.5 h-1.5 rounded-full bg-warm-sage"></span>
             <span id="topBudgetText">¥0 / ¥100</span>
           </button>
-          <button id="btnAccount" type="button" class="floating-pill shrink-0 px-3 py-1.5 text-[11px] text-ink-primary">登录</button>
+          <a id="btnAccount" href="/login" class="floating-pill inline-flex shrink-0 items-center px-3 py-1.5 text-[11px] text-ink-primary">登录</a>
         </div>
       </header>
       ${chat}
