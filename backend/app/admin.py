@@ -85,6 +85,7 @@ def provider_view(provider):
         "base_url": provider.base_url, "timeout_seconds": provider.timeout_seconds,
         "enabled": provider.enabled, "available": providers.available(provider),
         "key_mask": "••••••••" if provider.encrypted_key else None,
+        "native_speech_models": providers.native_speech_models(provider),
     }
 
 
@@ -196,6 +197,9 @@ def validate_model(db, data):
         raise HTTPException(422, "该服务商适配器不支持所选模型能力")
     if provider.kind == "fal_video" and data.model_id not in FAL_MODELS[data.capability]:
         raise HTTPException(422, "请使用该能力支持的 fal 模型 ID")
+    native_id = providers.native_speech_models(provider).get(data.capability)
+    if native_id and data.model_id != native_id:
+        raise HTTPException(422, f"该能力请使用 DeepSeek 语音配置 ID {native_id}")
     supported = {"llm.chat": {"temperature", "max_tokens"},
                  "vision.analyze": {"temperature", "max_tokens"}, "speech.tts": {"voice"},
                  "image.generate": {"estimated_usd_per_image"}, "video.generate": {"estimated_usd_per_second"}}
@@ -207,6 +211,8 @@ def validate_model(db, data):
         voice = data.parameters["voice"]
         if not isinstance(voice, str) or not 0 < len(voice) <= 80:
             raise HTTPException(422, "音色必须是有效字符串")
+        if native_id and voice not in providers.DEEPSEEK_VOICES:
+            raise HTTPException(422, "DeepSeek 音色请选择 stella 或 tide")
     if set(data.parameters) - supported.get(data.capability, set()):
         raise HTTPException(422, "模型参数包含不支持的字段")
     if "temperature" in data.parameters:

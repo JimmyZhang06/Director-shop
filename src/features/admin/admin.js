@@ -346,18 +346,27 @@ export async function mountAdmin(root) {
       });
       const modelId = field(form, 'model_id', '供应商模型 ID', { value: model.model_id, maxLength: 160 });
       const falModelId = field(form, 'fal_model_id', 'fal 模型 ID', { choices: {} });
-      field(form, 'parameters', '模型参数（JSON）', {
+      const parametersField = field(form, 'parameters', '模型参数（JSON）', {
         value: JSON.stringify(model.parameters ?? {}), maxLength: 4000, wide: true,
       });
+      const voiceHint = node('small', 'DeepSeek 默认使用 stella，可填写 {"voice":"tide"} 切换音色。', 'admin-muted');
+      voiceHint.hidden = true;
+      parametersField.closest('label').append(voiceHint);
       enabledField(form, model.enabled);
+      let manualModelId = modelId.value;
+      modelId.addEventListener('input', () => { manualModelId = modelId.value; });
 
       function updateModelIds(preferred = falModelId.value) {
-        const kind = candidates.find(item => item.id === provider.value)?.kind;
-        const useFal = kind === 'fal_video';
+        const selected = candidates.find(item => item.id === provider.value);
+        const useFal = selected?.kind === 'fal_video';
+        const nativeId = selected?.native_speech_models?.[capability.value];
         const ids = useFal ? falModels[capability.value] ?? [] : [];
         setOptions(falModelId, Object.fromEntries(ids.map(id => [id, id])), preferred);
         falModelId.closest('label').hidden = falModelId.disabled = !useFal;
         modelId.closest('label').hidden = modelId.disabled = useFal;
+        modelId.readOnly = Boolean(nativeId);
+        modelId.value = nativeId ?? manualModelId;
+        voiceHint.hidden = !(nativeId && capability.value === 'speech.tts');
       }
 
       function updateCapabilities(preferred = capability.value) {

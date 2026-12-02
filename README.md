@@ -345,6 +345,8 @@ docker compose -p director-platform exec api \
 
 为 `speech.stt` 和 `speech.tts` 分别配置兼容模型、路由和额度。TTS 模型参数可设置 `voice`，默认 `alloy`。云端语音面板支持录音、确认或编辑转写，再复用云端导演聊天。用户主动请求播报时才调用 TTS。应用不保存源录音。
 
+可复用现有 `https://api.deepseek.com` 的 OpenAI 兼容服务商。选择「语音识别」或「语音合成」后，后台会填好本项目的配置 ID `deepseek-asr` 或 `deepseek-tts`。转写使用 DeepSeek `/v1/tools/asr`，合成使用 `/v1/tools/tts` 并返回 WAV。合成默认音色为 `stella`，可在模型参数填写 `{"voice":"tide"}`。分别设置两项能力的路由和对应工作空间角色的每日额度。
+
 ### 运行指标
 
 管理后台可按能力和模型查看当天调用次数、成功率、平均耗时及供应商上报的 Token。fal 图片模型可选配置 `estimated_usd_per_image`，视频模型可选配置 `estimated_usd_per_second`。这些是已完成任务的预估费用，实际账单以供应商为准。

@@ -1,6 +1,7 @@
 """Verify speech normalization, provider HTTP contracts and model usage."""
 
 import json
+import os
 import wave
 from datetime import timedelta
 from io import BytesIO
@@ -32,6 +33,7 @@ def account(db):
 def main():
     with Session(engine) as db, db.begin():
         user, owner = account(db)
+        user.platform_role = "platform_super_admin"
         viewer, reader = account(db)
         _, outsider = account(db)
         workspace = Workspace(name="Agent smoke")
@@ -66,11 +68,6 @@ def main():
     created = owner.post(f"/api/v1/workspaces/{workspace_id}/projects",
                          json={"preset": "cafe", "title": "Legacy format", "shots": [shot, {**shot, "id": "s2"}]})
     assert created.status_code == 201, created.text
-    path = f"/api/v1/projects/{created.json()['id']}"
-
-
-
-
     project_id = created.json()["id"]
     endpoint = "/api/v1/speech/transcriptions?project_id=" + project_id
     synthesis = "/api/v1/speech/synthesis"
@@ -108,7 +105,44 @@ def main():
         from sqlalchemy import select
         events = db.scalars(select(AIInvocation).where(AIInvocation.capability.in_(("speech.stt", "speech.tts")))).all()
         assert len(events) == 2 and all(event.succeeded for event in events)
-    print("Speech normalization, provider contracts, quota, project access and telemetry passed.")
+
+    def respond_deepseek(request):
+        assert request.url.host == "api.deepseek.com"
+        assert request.headers["Authorization"] == "Bearer deepseek-fixture"
+        if request.url.path == "/v1/tools/asr":
+            assert b'name="file"' in request.content and b'RIFF' in request.content
+            assert b'name="model"' not in request.content and b'name="response_format"' not in request.content
+            return httpx.Response(200, json={"text": "你好", "duration_ms": 500})
+        assert request.url.path == "/v1/tools/tts"
+        assert json.loads(request.content) == {"text": "你好", "voice_id": "tide", "format": "wav"}
+        return httpx.Response(200, content=content, headers={"content-type": "audio/wav"})
+
+    with patch.dict(os.environ, {"AI_PROVIDER_ORIGINS": "https://api.openai.com,https://api.deepseek.com"}):
+        response = owner.post("/api/v1/admin/providers", json={
+            "name": f"DeepSeek {uuid4().hex}", "kind": "openai_compatible",
+            "base_url": "https://api.deepseek.com/v1", "api_key": "deepseek-fixture",
+        })
+        assert response.status_code == 201, response.text
+        provider = response.json()
+        options = {"speech.stt": "deepseek-asr", "speech.tts": "deepseek-tts"}
+        assert provider["native_speech_models"] == options
+        for capability, name in options.items():
+            model_data = {"provider_id": provider["id"], "model_id": name, "label": name, "capability": capability}
+            assert owner.post("/api/v1/admin/models", json={**model_data, "model_id": "wrong-model"}).status_code == 422
+            if capability == "speech.tts":
+                assert owner.post("/api/v1/admin/models", json={**model_data, "parameters": {"voice": "alloy"}}).status_code == 422
+                model_data["parameters"] = {"voice": "tide"}
+            model = owner.post("/api/v1/admin/models", json=model_data)
+            assert model.status_code == 201, model.text
+            assert owner.put(f"/api/v1/admin/routes/{capability}", json={"primary_model_id": model.json()["id"]}).status_code == 200
+            assert owner.put(f"/api/v1/admin/policies/{capability}/creator", json={"daily_limit": 2}).status_code == 200
+        with patch.object(speech.httpx, "Client", side_effect=lambda **kw: real(transport=httpx.MockTransport(respond_deepseek), **kw)):
+            result = owner.post(endpoint, content=content)
+            assert result.status_code == 200 and result.json() == {"text": "你好", "mock": False}
+            result = owner.post(synthesis, json={"project_id": project_id, "text": "你好"})
+            assert result.status_code == 200 and result.content == content
+            assert result.headers["content-type"] == "audio/wav"
+    print("Speech normalization, OpenAI-compatible and DeepSeek contracts, quota, project access and telemetry passed.")
 
 
 if __name__ == "__main__":

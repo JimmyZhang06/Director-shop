@@ -7,14 +7,13 @@ from uuid import UUID
 import httpx
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, HTTPException, Request, Response
-from starlette.concurrency import run_in_threadpool
 from imageio_ffmpeg import get_ffmpeg_exe
 from pydantic import BaseModel, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
 from .telemetry import observe
 from .project_store import CREATORS, project_access
-from .providers import ProviderError, cipher, permitted_url, route_models
+from .providers import DEEPSEEK_ORIGIN, ProviderError, cipher, native_speech_models, permitted_url, route_models
 from .quotas import reserve_capability
 from .security import CurrentUser, Db, limit
 
@@ -52,37 +51,51 @@ def normalize_audio(data):
     return result.stdout
 
 
+def read_synthesis(client, url, headers, data, wav):
+    with client.stream("POST", url, headers=headers, json=data) as response:
+        response.raise_for_status()
+        audio = bytearray()
+        for chunk in response.iter_bytes():
+            audio.extend(chunk)
+            if len(audio) > MAX_AUDIO:
+                raise ProviderError("speech result too large")
+    if wav:
+        if not (len(audio) > 44 and audio.startswith(b"RIFF") and audio[8:12] == b"WAVE"):
+            raise ProviderError("invalid synthesized WAV")
+        return bytes(audio), "audio/wav"
+    if not (audio.startswith(b"ID3") or (len(audio) > 2 and audio[0] == 0xff and audio[1] & 0xe0 == 0xe0)):
+        raise ProviderError("invalid synthesized MP3")
+    return bytes(audio), "audio/mpeg"
+
+
 def provider_call(provider, model, capability, value):
     if provider.kind == "mock":
         if capability == "speech.stt":
             return {"text": MOCK_TRANSCRIPT, "mock": True}
         raise ProviderError("Mock synthesis does not return audio")
     base = permitted_url(provider.base_url)
+    deepseek = native_speech_models(provider).get(capability) == model.model_id
     try:
         key = cipher().decrypt(provider.encrypted_key.encode()).decode()
         with httpx.Client(timeout=provider.timeout_seconds, trust_env=False) as client:
             headers = {"Authorization": f"Bearer {key}"}
             if capability == "speech.stt":
-                response = client.post(base + "/audio/transcriptions", headers=headers,
+                url = DEEPSEEK_ORIGIN + "/v1/tools/asr" if deepseek else base + "/audio/transcriptions"
+                fields = {} if deepseek else {"model": model.model_id, "response_format": "json"}
+                response = client.post(url, headers=headers,
                                        files={"file": ("recording.wav", value, "audio/wav")},
-                                       data={"model": model.model_id, "response_format": "json"})
+                                       data=fields)
                 response.raise_for_status()
                 text = response.json()["text"]
                 if not isinstance(text, str) or not text.strip() or len(text.strip()) > 2000:
                     raise ProviderError("invalid transcript")
                 return {"text": text.strip(), "mock": False}
+            if deepseek:
+                data = {"text": value, "voice_id": model.parameters.get("voice", "stella"), "format": "wav"}
+                return read_synthesis(client, DEEPSEEK_ORIGIN + "/v1/tools/tts", headers, data, wav=True)
             data = {"model": model.model_id, "input": value,
                     "voice": model.parameters.get("voice", "alloy"), "response_format": "mp3"}
-            with client.stream("POST", base + "/audio/speech", headers=headers, json=data) as response:
-                response.raise_for_status()
-                audio = bytearray()
-                for chunk in response.iter_bytes():
-                    audio.extend(chunk)
-                    if len(audio) > MAX_AUDIO:
-                        raise ProviderError("speech result too large")
-                if not (audio.startswith(b"ID3") or (len(audio) > 2 and audio[0] == 0xff and audio[1] & 0xe0 == 0xe0)):
-                    raise ProviderError("invalid synthesized audio")
-                return bytes(audio)
+            return read_synthesis(client, base + "/audio/speech", headers, data, wav=False)
     except (httpx.HTTPError, InvalidToken, ValueError, TypeError, KeyError) as exc:
         raise ProviderError("speech provider failed") from exc
 
@@ -134,5 +147,5 @@ async def transcribe(project_id: UUID, request: Request, user: CurrentUser, db: 
 
 @router.post("/synthesis", response_class=Response)
 def synthesize(data: SynthesisInput, request: Request, user: CurrentUser, db: Db):
-    audio = execute(db, data.project_id, user.id, "speech.tts", data.text, request.state.request_id)
-    return Response(audio, media_type="audio/mpeg", headers={"X-Content-Type-Options": "nosniff"})
+    audio, media_type = execute(db, data.project_id, user.id, "speech.tts", data.text, request.state.request_id)
+    return Response(audio, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"})

@@ -12,6 +12,18 @@ from .models import AIModel, AIRoute, Provider
 from .storyboards import AgentReply
 
 
+DEEPSEEK_ORIGIN = "https://api.deepseek.com"
+DEEPSEEK_SPEECH_MODELS = {"speech.stt": "deepseek-asr", "speech.tts": "deepseek-tts"}
+DEEPSEEK_VOICES = {"stella", "tide"}
+
+
+def native_speech_models(provider):
+    base_url = provider.base_url or ""
+    if provider.kind == "openai_compatible" and (base_url == DEEPSEEK_ORIGIN or base_url.startswith(DEEPSEEK_ORIGIN + "/")):
+        return DEEPSEEK_SPEECH_MODELS
+    return {}
+
+
 def cipher():
     try:
         return Fernet(os.environ.get("CREDENTIAL_ENCRYPTION_KEY", ""))
