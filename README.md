@@ -320,7 +320,7 @@ docker compose -p director-platform exec api \
 
 `AI_PROVIDER_ORIGINS` 用于限制可访问的服务商 HTTPS 来源，默认仅允许 `https://api.openai.com`。接入 DeepSeek 时，在服务器环境变量中添加 `https://api.deepseek.com`，重启 API 和 Worker，然后在服务商页使用该地址和 OpenAI 兼容适配器。白名单按来源填写，多个来源用英文逗号分隔。服务商密钥使用 `CREDENTIAL_ENCRYPTION_KEY` 对应的 Fernet 密钥加密保存。
 
-邮件服务页显示部署时填写的 SMTP 配置。线上使用 STARTTLS，并通过服务器设置 `SMTP_HOST`、`SMTP_PORT`、`SMTP_USERNAME`、`SMTP_PASSWORD` 和 `EMAIL_FROM`。留空 `SMTP_HOST` 会关闭邮件发送。
+平台管理员可在 `/admin/email` 保存发件地址和 SMTP 连接，保存后立即生效，并可发送测试邮件到当前账号。后台支持批准主机上的 STARTTLS（587 或 2587），默认允许 `smtp.resend.com`。其他主机可由部署人员通过 `SMTP_ALLOWED_HOSTS` 批准。SMTP 授权码使用 `CREDENTIAL_ENCRYPTION_KEY` 加密保存。后台尚无配置时，继续读取部署时设置的 `SMTP_HOST`、`SMTP_PORT`、`SMTP_USERNAME`、`SMTP_PASSWORD` 和 `EMAIL_FROM`。
 
 ## 云端视频生成
 
@@ -497,6 +497,7 @@ API 前缀为 /api/v1。完整请求与响应结构可在启动服务后通过 /
 | PUT | /admin/policies/{capability}/{role} | 配置指定能力和角色的日额度 |
 | GET | /admin/audit | 查看审计记录 |
 | GET | /admin/email | 查看邮件配置 |
+| PUT | /admin/email | 保存平台 SMTP 配置 |
 | POST | /admin/email/test | 发送测试邮件 |
 | GET | /admin/video-usage | 查看当日视频任务状态统计 |
 
@@ -518,6 +519,7 @@ API 前缀为 /api/v1。完整请求与响应结构可在启动服务后通过 /
 | SMTP_PORT | SMTP 端口 | 本地为 1025 |
 | SMTP_USERNAME / SMTP_PASSWORD | SMTP 认证 | 按邮件服务商要求配置 |
 | SMTP_STARTTLS | 是否启用 STARTTLS | 本地 Mailpit 为 false；非开发环境必须启用 |
+| SMTP_ALLOWED_HOSTS | 管理后台可配置的 SMTP 主机 | 默认 smtp.resend.com，多个主机用英文逗号分隔 |
 | EMAIL_FROM | 邮件发件人 | 本地为 director@example.com |
 | AI_PROVIDER_ORIGINS | OpenAI 兼容 Provider 的 HTTPS 来源白名单 | 默认 https://api.openai.com，多个来源用逗号分隔 |
 

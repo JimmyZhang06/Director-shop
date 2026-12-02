@@ -58,7 +58,7 @@ def issue_code(db, user, purpose: Purpose, pending_password_hash=None):
     challenge.attempts = 0
     challenge.pending_password_hash = pending_password_hash
     try:
-        mail.send_code(user.email, purpose, code)
+        mail.send_code(db, user.email, purpose, code)
     except (OSError, TimeoutError) as exc:
         raise HTTPException(503, "邮件服务暂不可用") from exc
     db.commit()

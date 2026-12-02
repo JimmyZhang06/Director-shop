@@ -592,28 +592,60 @@ export async function mountAdmin(root) {
   }
 
   function renderEmail() {
-    setHeading('邮件服务', '查看用于邮箱注册和密码重置的 SMTP 配置。');
+    setHeading('邮件服务', '配置邮箱注册与密码重置使用的发信地址。');
+    const { configured, source, host, port, sender, username, password_set: passwordSet,
+      allowed_hosts: hosts, allowed_ports: ports } = data.email;
     const panel = section();
-    const { configured, host, port, sender, starttls } = data.email;
-    if (!configured) {
-      panel.append(node('p', '尚未配置 SMTP。请在服务器设置邮件服务。', 'admin-muted'));
-      return;
-    }
-    const values = node('dl', '', 'admin-key-values');
-    for (const [label, value] of [['服务器', `${host}:${port}`], ['发件地址', sender], ['传输加密', starttls ? 'STARTTLS' : '未启用']]) {
-      const item = node('div', '');
-      item.append(node('dt', label), node('dd', value));
-      values.append(item);
-    }
-    panel.append(values);
-    if (['localhost', '127.0.0.1', '::1'].includes(host)) {
-      panel.append(node('p', '当前使用本机地址。请确认 SMTP 运行在 API 所在环境。', 'admin-muted'));
-    }
+    panel.classList.add('admin-editor');
+    panel.append(node('h2', 'SMTP 配置', 'admin-panel-title'));
+    if (hosts.length) editForm(panel, '', form => {
+      const reuseConnection = hosts.includes(host) && ports.includes(port);
+      const hostChoices = Object.fromEntries(hosts.map(item => [item, item]));
+      const portChoices = Object.fromEntries(ports.map(item => [item, `${item} · STARTTLS`]));
+      const server = field(form, 'host', 'SMTP 主机', { choices: hostChoices, value: reuseConnection ? host : hosts[0] });
+      const serverPort = field(form, 'port', 'SMTP 端口', { choices: portChoices, value: reuseConnection ? port : ports[0] });
+      const user = field(form, 'username', 'SMTP 用户名', {
+        value: reuseConnection ? username : server.value === 'smtp.resend.com' ? 'resend' : '', maxLength: 320,
+      });
+      const key = field(form, 'password', 'SMTP 授权码', { type: 'password', maxLength: 4096 });
+      const hint = node('small', '', 'admin-muted');
+      key.closest('label').append(hint);
+      field(form, 'sender', '发件地址', { type: 'email', value: reuseConnection ? sender : '', placeholder: 'no-reply@example.com', wide: true });
+
+      function updateKey() {
+        const retained = passwordSet && server.value === host && Number(serverPort.value) === port && user.value.trim() === username;
+        key.required = !retained;
+        key.placeholder = retained ? '••••••••' : '';
+        hint.textContent = retained ? '留空保留已设置的授权码。' : '填写服务商提供的 SMTP 授权码或 API Key。';
+      }
+      server.addEventListener('change', updateKey);
+      serverPort.addEventListener('change', updateKey);
+      user.addEventListener('input', updateKey);
+      updateKey();
+      return values => ({
+        host: values.get('host'), port: Number(values.get('port')), username: values.get('username'),
+        sender: values.get('sender'), password: values.get('password') || null,
+      });
+    }, body => admin.save('email', body).then(() => 'SMTP 配置已保存，可以发送测试邮件。'), pages.email.path);
+    else panel.append(node('p', '服务器尚未批准可在后台配置的 SMTP 主机。', 'admin-muted'));
+
+    const testPanel = section();
+    testPanel.classList.add('admin-editor');
+    testPanel.append(node('h2', '测试发信', 'admin-panel-title'));
+    const summary = configured && source === 'admin'
+      ? `当前发件地址为 ${sender}。测试使用已保存的 SMTP 配置。`
+      : configured && !['localhost', '127.0.0.1', '::1'].includes(host)
+        ? `当前使用服务器环境中的发件地址 ${sender}。`
+        : '请先保存可用的 SMTP 配置，再发送测试邮件。';
+    testPanel.append(node('p', summary, 'admin-muted'));
+    const feedback = node('p', '', 'admin-status');
+    feedback.setAttribute('role', 'status');
     const test = action('发送测试邮件到当前账号', () => run(test, async () => {
       const result = await admin.save('email/test', undefined, 'POST');
-      return result.ok ? '测试邮件已发送' : '邮件发送失败，请检查服务器 SMTP 的连接和凭据。';
-    }, { reload: false }));
-    panel.append(test);
+      return result.ok ? '测试邮件已交给 SMTP 服务，请检查收件箱。' : result.reason ?? '邮件发送失败。';
+    }, { reload: false, feedback }));
+    test.disabled = !configured || (source !== 'admin' && ['localhost', '127.0.0.1', '::1'].includes(host));
+    testPanel.append(test, feedback);
   }
 
   function renderVideo() {

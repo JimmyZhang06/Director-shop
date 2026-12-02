@@ -10,6 +10,7 @@ SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
 SMTP_USERNAME = os.environ.get("SMTP_USERNAME")
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD")
 SMTP_STARTTLS = os.environ.get("SMTP_STARTTLS", "true") == "true"
+SMTP_ALLOWED_HOSTS = os.environ.get("SMTP_ALLOWED_HOSTS", "smtp.resend.com")
 EMAIL_FROM = os.environ["EMAIL_FROM"]
 
 if len(SECRET) < 32:

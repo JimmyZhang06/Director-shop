@@ -2,13 +2,13 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, SecretStr, StringConstraints
+from pydantic import BaseModel, EmailStr, Field, SecretStr, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
-from . import config, image_provider, mail, providers, video_provider
-from .models import AIAccessPolicy, AIModel, AIInvocation, AIRoute, AuditLog, Provider, User, VideoJob
+from . import image_provider, mail, providers, video_provider
+from .models import AIAccessPolicy, AIModel, AIInvocation, AIRoute, AuditLog, EmailSettings, Provider, User, VideoJob
 from .security import CurrentUser, Db, limit
 from .videos import today
 
@@ -69,6 +69,14 @@ class RouteInput(BaseModel):
 
 class PolicyInput(BaseModel):
     daily_limit: int = Field(ge=0, le=100000)
+
+
+class EmailSettingsInput(BaseModel):
+    host: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=253)]
+    port: int
+    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=320)]
+    sender: EmailStr
+    password: SecretStr | None = Field(default=None, min_length=1, max_length=4096)
 
 
 def provider_view(provider):
@@ -286,26 +294,68 @@ def list_audit(user: Reader, db: Db):
             for item in db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id).limit(100))]
 
 
+def email_view(stored):
+    connection = mail.settings(stored)
+    return {"configured": bool(connection.host), "source": "admin" if connection.managed else "environment",
+            "host": connection.host, "port": connection.port, "sender": connection.sender,
+            "username": connection.username, "starttls": connection.starttls, "password_set": bool(connection.password),
+            "allowed_hosts": mail.allowed_hosts(), "allowed_ports": mail.MANAGED_PORTS}
+
+
 @router.get("/email")
-def email_config(user: Writer):
-    return {"configured": bool(config.SMTP_HOST), "host": config.SMTP_HOST,
-            "port": config.SMTP_PORT, "sender": config.EMAIL_FROM,
-            "starttls": config.SMTP_STARTTLS}
+def email_config(user: Writer, db: Db):
+    return email_view(db.get(EmailSettings, 1))
+
+
+@router.put("/email")
+def update_email(data: EmailSettingsInput, request: Request, user: Writer, db: Db):
+    host = data.host.lower().rstrip(".")
+    if host not in mail.allowed_hosts() or data.port not in mail.MANAGED_PORTS:
+        raise HTTPException(422, "请选择服务器批准的 SMTP 主机和 STARTTLS 端口")
+    password = data.password.get_secret_value() if data.password is not None else None
+    if not data.username.isascii() or not data.username.isprintable():
+        raise HTTPException(422, "SMTP 用户名格式无效")
+    if password is not None and (not password.isascii() or not password.isprintable() or password != password.strip()):
+        raise HTTPException(422, "SMTP 授权码格式无效")
+
+    stored = db.get(EmailSettings, 1, with_for_update=True)
+    current = mail.settings(stored)
+    if password is None:
+        same_connection = (host, data.port, data.username) == (current.host, current.port, current.username)
+        if not same_connection or not current.password:
+            raise HTTPException(422, "首次配置或更换连接时，请重新填写 SMTP 授权码")
+        encrypted_password = current.password if current.managed else providers.encrypt(current.password)
+    else:
+        encrypted_password = providers.encrypt(password)
+
+    values = {"host": host, "port": data.port, "username": data.username, "sender": data.sender,
+              "encrypted_password": encrypted_password}
+    if stored is None:
+        inserted = db.scalar(insert(EmailSettings).values(id=1, **values).on_conflict_do_nothing()
+                             .returning(EmailSettings.id))
+        if inserted is None:
+            raise HTTPException(409, "邮件配置已被其他操作更新，请刷新页面")
+    else:
+        for key, value in values.items():
+            setattr(stored, key, value)
+    save(db, request, user, "email.update", "smtp")
+    return email_view(db.get(EmailSettings, 1))
 
 
 @router.post("/email/test")
 def test_email(request: Request, user: Writer, db: Db):
-    if not config.SMTP_HOST:
-        raise HTTPException(503, "请先在服务器设置 SMTP 邮件服务")
+    connection = mail.settings(db.get(EmailSettings, 1))
+    if not connection.host:
+        raise HTTPException(503, "请先保存 SMTP 配置")
     limit("admin-email-test", str(user.id), 5, 3600)
     try:
-        mail.send_test(user.email)
-    except OSError:
-        ok = False
+        mail.send_test(connection, user.email)
+    except mail.DeliveryError as exc:
+        save(db, request, user, "email.test.failed", user.id)
+        return {"ok": False, "reason": str(exc)}
     else:
-        ok = True
-    save(db, request, user, "email.test.ok" if ok else "email.test.failed", user.id)
-    return {"ok": ok}
+        save(db, request, user, "email.test.ok", user.id)
+        return {"ok": True}
 
 
 @router.get("/video-usage")

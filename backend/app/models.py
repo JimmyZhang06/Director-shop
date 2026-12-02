@@ -101,6 +101,18 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
+class EmailSettings(Base):
+    __tablename__ = "email_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="email_settings_singleton"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host: Mapped[str] = mapped_column(String(253))
+    port: Mapped[int]
+    username: Mapped[str] = mapped_column(String(320))
+    sender: Mapped[str] = mapped_column(String(254))
+    encrypted_password: Mapped[str] = mapped_column(Text)
+
+
 class Project(Base):
     __tablename__ = "projects"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
