@@ -17,6 +17,15 @@ Capability = Literal["llm.chat", "speech.stt", "speech.tts", "image.generate", "
 Role = Literal["workspace_owner", "workspace_admin", "creator", "editor", "viewer"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Kind = Literal["mock", "openai_compatible", "fal_video"]
+FAL_MODELS = {
+    "video.generate": {video_provider.MODEL, video_provider.IMAGE_MODEL},
+    "image.generate": image_provider.IMAGE_MODELS,
+}
+ADAPTER_CAPABILITIES = {
+    "mock": {"llm.chat", "speech.stt", "vision.analyze"},
+    "openai_compatible": {"llm.chat", "speech.stt", "speech.tts", "vision.analyze"},
+    "fal_video": set(FAL_MODELS),
+}
 
 
 def admin_reader(user: CurrentUser):
@@ -66,7 +75,8 @@ def provider_view(provider):
     return {
         "id": provider.id, "name": provider.name, "kind": provider.kind,
         "base_url": provider.base_url, "timeout_seconds": provider.timeout_seconds,
-        "enabled": provider.enabled, "key_mask": "••••••••" if provider.encrypted_key else None,
+        "enabled": provider.enabled, "available": providers.available(provider),
+        "key_mask": "••••••••" if provider.encrypted_key else None,
     }
 
 
@@ -86,6 +96,14 @@ def save(db, request, user, action, target):
 @router.get("/me")
 def admin_me(user: Reader):
     return {"role": user.platform_role}
+
+
+@router.get("/provider-options")
+def provider_options(user: Reader):
+    return {"approved_origins": sorted(providers.approved_origins()),
+            "adapter_capabilities": {kind: sorted(items) for kind, items in ADAPTER_CAPABILITIES.items()},
+            "fal_queue": video_provider.QUEUE,
+            "fal_models": {capability: sorted(items) for capability, items in FAL_MODELS.items()}}
 
 
 @router.get("/providers")
@@ -151,9 +169,10 @@ def test_provider(provider_id: UUID, request: Request, user: Writer, db: Db):
         raise HTTPException(409, "服务商已停用")
     if provider.kind == "fal_video":
         raise HTTPException(422, "fal 密钥通过实际生成任务验证，提交会产生费用")
-    ok = providers.ADAPTERS[provider.kind].check(provider)
-    save(db, request, user, "provider.test.ok" if ok else "provider.test.failed", provider.id)
-    return {"ok": ok, "mock": provider.kind == "mock"}
+    mock = provider.kind == "mock"
+    reason = None if mock else providers.ADAPTERS[provider.kind].connection_error(provider)
+    save(db, request, user, "provider.test.failed" if reason else "provider.test.ok", provider.id)
+    return {"ok": False, "mock": mock, "reason": reason} if reason else {"ok": True, "mock": mock}
 
 
 @router.get("/models")
@@ -165,14 +184,10 @@ def validate_model(db, data):
     provider = db.get(Provider, data.provider_id)
     if not provider:
         raise HTTPException(404, "服务商不存在")
-    if provider.kind == "fal_video":
-        models = {"video.generate": {video_provider.MODEL, video_provider.IMAGE_MODEL}, "image.generate": image_provider.IMAGE_MODELS}
-        if data.model_id not in models.get(data.capability, set()):
-            raise HTTPException(422, "请使用受支持的 fal 模型")
-    if provider.kind == "mock" and data.capability not in {"llm.chat", "speech.stt", "vision.analyze"}:
-        raise HTTPException(422, "Mock 适配器未实现该能力")
-    if provider.kind == "openai_compatible" and data.capability in {"image.generate", "video.generate"}:
-        raise HTTPException(422, "此适配器未实现图片或视频生成")
+    if data.capability not in ADAPTER_CAPABILITIES[provider.kind]:
+        raise HTTPException(422, "该服务商适配器不支持所选模型能力")
+    if provider.kind == "fal_video" and data.model_id not in FAL_MODELS[data.capability]:
+        raise HTTPException(422, "请使用该能力支持的 fal 模型 ID")
     supported = {"llm.chat": {"temperature", "max_tokens"},
                  "vision.analyze": {"temperature", "max_tokens"}, "speech.tts": {"voice"},
                  "image.generate": {"estimated_usd_per_image"}, "video.generate": {"estimated_usd_per_second"}}
@@ -186,6 +201,14 @@ def validate_model(db, data):
             raise HTTPException(422, "音色必须是有效字符串")
     if set(data.parameters) - supported.get(data.capability, set()):
         raise HTTPException(422, "模型参数包含不支持的字段")
+    if "temperature" in data.parameters:
+        temperature = data.parameters["temperature"]
+        if type(temperature) not in (float, int) or not 0 <= temperature <= 2:
+            raise HTTPException(422, "temperature 须为 0–2 的数字")
+    if "max_tokens" in data.parameters:
+        max_tokens = data.parameters["max_tokens"]
+        if type(max_tokens) is not int or not 128 <= max_tokens <= 4096:
+            raise HTTPException(422, "max_tokens 须为 128–4096 的整数")
 
 
 @router.post("/models", status_code=201)
@@ -226,6 +249,8 @@ def set_route(capability: Capability, data: RouteInput, request: Request, user: 
             model = db.get(AIModel, model_id)
             if not model or model.capability != capability:
                 raise HTTPException(422, "模型与路由能力不匹配")
+            if not model.enabled or not providers.available(db.get(Provider, model.provider_id)):
+                raise HTTPException(422, "请选择已启用且服务商可用的模型")
     values = data.model_dump()
     db.execute(insert(AIRoute).values(capability=capability, **values)
                .on_conflict_do_update(index_elements=[AIRoute.capability], set_=values))
@@ -263,12 +288,15 @@ def list_audit(user: Reader, db: Db):
 
 @router.get("/email")
 def email_config(user: Writer):
-    return {"host": config.SMTP_HOST, "port": config.SMTP_PORT, "sender": config.EMAIL_FROM,
+    return {"configured": bool(config.SMTP_HOST), "host": config.SMTP_HOST,
+            "port": config.SMTP_PORT, "sender": config.EMAIL_FROM,
             "starttls": config.SMTP_STARTTLS}
 
 
 @router.post("/email/test")
 def test_email(request: Request, user: Writer, db: Db):
+    if not config.SMTP_HOST:
+        raise HTTPException(503, "请先在服务器设置 SMTP 邮件服务")
     limit("admin-email-test", str(user.id), 5, 3600)
     try:
         mail.send_test(user.email)

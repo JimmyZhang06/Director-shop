@@ -18,7 +18,7 @@ import { canLeaveCloudProject, initCloudProjects } from './features/projects/clo
 
 const root = document.getElementById('app');
 
-if (['/admin', '/admin/'].includes(window.location.pathname)) {
+if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
   const { mountAdmin } = await import('./features/admin/admin.js');
   mountAdmin(root);
 } else {

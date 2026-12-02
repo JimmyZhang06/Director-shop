@@ -23,23 +23,46 @@ def encrypt(value):
     return cipher().encrypt(value.encode()).decode()
 
 
+def approved_origins():
+    entries = os.environ.get("AI_PROVIDER_ORIGINS", "https://api.openai.com").split(",")
+    return {entry.strip().rstrip("/").lower() for entry in entries if entry.strip()}
+
+
 def permitted_url(value):
-    approved_origins = set(os.environ.get("AI_PROVIDER_ORIGINS", "https://api.openai.com").split(","))
+    if not value:
+        raise HTTPException(422, "请提供服务商 HTTPS 地址")
     try:
-        parsed = urlsplit(value)
+        parsed = urlsplit(value.strip())
     except ValueError:
         raise HTTPException(422, "服务商地址无效") from None
     origin = f"https://{parsed.netloc.lower()}"
     if (
         parsed.scheme != "https"
-        or origin not in approved_origins
         or parsed.username is not None
         or parsed.query
         or parsed.fragment
-        or not re.fullmatch(r"(?:/[A-Za-z0-9_-]+)*/?", parsed.path)
+        or not re.fullmatch(r"(?:/[A-Za-z0-9_.-]+)*/?", parsed.path)
+        or any(segment in {".", ".."} for segment in parsed.path.split("/"))
     ):
-        raise HTTPException(422, "服务商地址必须使用已批准的 HTTPS 来源及路径")
+        raise HTTPException(422, "请填写 HTTPS 基础地址，地址不能包含凭据、查询参数或片段")
+    if origin not in approved_origins():
+        raise HTTPException(422, "该服务商来源尚未加入服务器白名单 AI_PROVIDER_ORIGINS")
     return origin + parsed.path.rstrip("/")
+
+
+def available(provider):
+    if not provider or not provider.enabled:
+        return False
+    if provider.kind == "mock":
+        return True
+    if not provider.encrypted_key:
+        return False
+    if provider.kind == "openai_compatible":
+        try:
+            permitted_url(provider.base_url)
+        except HTTPException:
+            return False
+    return True
 
 
 class ProviderError(Exception):
@@ -59,10 +82,6 @@ class MockAdapter:
                                 "changes": {"duration": int(durations[0])}}],
             })
         return AgentReply(message="你想把第几镜改为几秒？例如「把第 2 镜改为 5 秒」。", operations=[])
-
-
-    def check(self, provider):
-        return True
 
 
 class OpenAICompatibleAdapter:
@@ -107,15 +126,28 @@ class OpenAICompatibleAdapter:
         except (InvalidToken, httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
             raise ProviderError("provider returned an invalid response") from exc
 
-    def check(self, provider):
+    def connection_error(self, provider):
         url = permitted_url(provider.base_url)
+        if not provider.encrypted_key:
+            return "请先保存 API Key"
         try:
             key = cipher().decrypt(provider.encrypted_key.encode()).decode()
             with httpx.Client(timeout=provider.timeout_seconds, trust_env=False) as client:
                 with client.stream("GET", url + "/models", headers={"Authorization": "Bearer " + key}) as response:
-                    return response.is_success
-        except (InvalidToken, httpx.HTTPError, ValueError):
-            return False
+                    status = response.status_code
+                    if response.is_success:
+                        return None
+        except (InvalidToken, ValueError):
+            return "存储的 API Key 无法读取，请重新输入后保存"
+        except httpx.TimeoutException:
+            return "连接服务商超时"
+        except httpx.RequestError:
+            return "服务器无法连接服务商，请检查网络和 HTTPS 地址"
+        if status in (401, 403):
+            return f"服务商拒绝认证（HTTP {status}），请检查 API Key 和访问权限"
+        if status == 404:
+            return "服务商未提供 /models，请检查基础地址和接口支持情况"
+        return f"服务商返回 HTTP {status}"
 
 
 ADAPTERS = {"mock": MockAdapter(), "openai_compatible": OpenAICompatibleAdapter()}
@@ -130,7 +162,7 @@ def route_models(db, capability):
         model = db.get(AIModel, model_id) if model_id else None
         if model and model.enabled and model.capability == capability:
             provider = db.get(Provider, model.provider_id)
-            if provider.enabled:
+            if available(provider):
                 candidates.append((model, provider))
     if not candidates:
         raise HTTPException(503, "服务路由没有可用模型")

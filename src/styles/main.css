@@ -881,12 +881,20 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .admin-section-link:hover,
-.admin-section-link:focus-visible {
+.admin-section-link:focus-visible,
+.admin-section-link[aria-current='page'] {
   background: rgba(198, 223, 249, 0.7);
 }
 
+.admin-section-link[aria-current='page'] {
+  font-weight: 600;
+}
+
+.admin-workspace [hidden] {
+  display: none;
+}
+
 .admin-panel {
-  scroll-margin-top: calc(max(0.75rem, env(safe-area-inset-top)) + 7.5rem);
   overflow-wrap: anywhere;
 }
 

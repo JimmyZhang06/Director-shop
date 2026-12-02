@@ -5,7 +5,7 @@ REDIS_URL = os.environ["REDIS_URL"]
 SECRET = os.environ["APP_SECRET_KEY"].encode()
 FRONTEND_ORIGIN = os.environ.get("FRONTEND_ORIGIN", "http://localhost:5173")
 DEVELOPMENT = os.environ.get("APP_ENV") == "development"
-SMTP_HOST = os.environ["SMTP_HOST"]
+SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
 SMTP_USERNAME = os.environ.get("SMTP_USERNAME")
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD")

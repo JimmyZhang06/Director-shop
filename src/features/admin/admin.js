@@ -15,6 +15,21 @@ const roles = {
   creator: '创作者', editor: '编辑者', viewer: '只读成员',
 };
 const kinds = { mock: 'Mock · 开发测试', openai_compatible: 'OpenAI 兼容', fal_video: 'fal · 图片与视频' };
+const pages = {
+  overview: { title: '配置概览', path: '/admin', keys: [] },
+  providers: { title: '服务商', path: '/admin/providers', keys: ['providers', 'provider-options'] },
+  models: { title: '模型', path: '/admin/models', keys: ['models', 'providers', 'provider-options'] },
+  routes: { title: '能力路由', path: '/admin/routes', keys: ['routes', 'models', 'providers'] },
+  quotas: { title: '角色额度', path: '/admin/quotas', keys: ['policies'] },
+  email: { title: '邮件服务', path: '/admin/email', keys: ['email'], writerOnly: true },
+  video: { title: '视频用量', path: '/admin/video-usage', keys: ['video-usage'] },
+  usage: { title: '模型调用', path: '/admin/ai-usage', keys: ['ai-usage'] },
+  audit: { title: '近期审计', path: '/admin/audit', keys: ['audit'] },
+};
+const legacyPages = {
+  '#admin-providers': 'providers', '#admin-models': 'models', '#admin-routing': 'routes',
+  '#admin-quotas': 'quotas', '#admin-email': 'email', '#admin-video': 'video', '#admin-audit': 'audit',
+};
 
 const inputStyle = 'tool-input min-w-0 bg-white/85 text-base sm:text-sm';
 const buttonStyle = 'floating-pill min-h-11 w-fit max-w-full px-4 py-2 text-sm text-ink-primary disabled:opacity-50';
@@ -57,6 +72,11 @@ function enabledField(form, value) {
   });
 }
 
+function setOptions(select, choices, value) {
+  select.replaceChildren(...Object.entries(choices).map(([id, label]) => new Option(label, id)));
+  if (Object.hasOwn(choices, value)) select.value = value;
+}
+
 function action(label, callback, type = 'button') {
   const button = node('button', label, type === 'submit'
     ? 'voice-orb min-h-11 w-fit self-end rounded-full px-5 py-2 text-sm text-white disabled:opacity-50' : buttonStyle);
@@ -66,62 +86,72 @@ function action(label, callback, type = 'button') {
 }
 
 export async function mountAdmin(root) {
+  const path = location.pathname.replace(/\/$/, '');
+  const legacy = path === '/admin' ? legacyPages[location.hash] : undefined;
+  const page = legacy ?? Object.keys(pages).find(key => pages[key].path === path);
+  if (legacy) history.replaceState(history.state, '', pages[legacy].path + location.search);
+  const title = page === 'overview' ? '管理后台' : pages[page]?.title ?? '后台页面不存在';
   root.className = 'admin-workspace min-h-screen text-ink-primary';
-  document.title = 'DIRECTOR · 管理后台';
+  document.title = `DIRECTOR · ${title}`;
   root.innerHTML = `
     ${skyBackground}
     <main class="relative z-10 mx-auto flex max-w-6xl flex-col gap-5 px-4 pb-8 sm:px-8">
       <header class="admin-header grid gap-3">
         <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <h1 class="font-serif text-2xl sm:text-3xl font-normal">管理后台</h1>
-          <a class="floating-pill inline-flex min-h-11 items-center px-4 text-sm" href="/">返回工作台</a>
+          <h1 class="font-serif text-2xl sm:text-3xl font-normal"></h1>
+          <div class="flex flex-wrap gap-2">
+            <a class="floating-pill inline-flex min-h-11 items-center px-3 text-sm sm:px-4" href="/account">我的账号</a>
+            <a class="floating-pill inline-flex min-h-11 items-center px-3 text-sm sm:px-4" href="/">返回工作台</a>
+          </div>
         </div>
         <nav class="admin-section-nav hidden gap-1.5 overflow-x-auto rounded-full p-1.5" aria-label="管理后台栏目"></nav>
       </header>
       <p role="status" class="admin-status milk-card rounded-2xl px-4 py-3 text-sm text-ink-secondary">正在检查权限…</p>
-      <div data-content class="grid min-w-0 gap-5 lg:grid-cols-2"></div>
+      <div data-content class="grid min-w-0 gap-5"></div>
     </main>`;
   const status = root.querySelector('[role="status"]');
   const content = root.querySelector('[data-content]');
   const navigation = root.querySelector('.admin-section-nav');
+  root.querySelector('h1').textContent = title;
   initCustomSelects(root);
   let data;
   let writable;
 
   async function refresh() {
-    const keys = ['providers', 'models', 'routes', 'policies', 'audit', 'video-usage', 'ai-usage'];
-    if (writable) keys.push('email');
+    const { keys } = pages[page];
     const results = await Promise.all(keys.map(key => admin.get(key)));
     data = Object.fromEntries(keys.map((key, index) => [key, results[index]]));
-    render();
+    content.replaceChildren();
+    renderers[page]();
   }
 
-  async function run(button, operation, reload = true) {
+  async function run(button, operation, { reload = true, feedback = status } = {}) {
     button.disabled = true;
-    status.textContent = '处理中…';
+    status.textContent = '';
+    feedback.textContent = '处理中…';
     try {
-      const message = await operation();
-      if (reload) await refresh();
-      status.textContent = message ?? '已保存';
+      const message = (await operation()) ?? '已保存';
+      if (!reload) {
+        feedback.textContent = message;
+        return;
+      }
+      feedback.textContent = '';
+      try {
+        await refresh();
+        status.textContent = message;
+      } catch (error) {
+        status.textContent = `${message}。刷新列表失败，${error.message}`;
+      }
     } catch (error) {
-      status.textContent = error.message;
+      feedback.textContent = error.message;
     } finally {
       button.disabled = false;
     }
   }
 
-  function section(id, title, wide = false) {
-    const panel = node('section', '', `admin-panel milk-card grid min-w-0 content-start gap-4 rounded-[26px] p-4 sm:p-6 ${wide ? 'lg:col-span-2' : ''}`);
-    panel.id = id;
-    const heading = node('h2', title, 'font-serif text-xl font-normal');
-    heading.id = `${id}-title`;
-    panel.setAttribute('aria-labelledby', heading.id);
-    panel.append(heading);
+  function section() {
+    const panel = node('section', '', 'admin-panel milk-card grid min-w-0 content-start gap-4 rounded-[26px] p-4 sm:p-6');
     content.append(panel);
-
-    const link = node('a', title, 'admin-section-link shrink-0 rounded-full px-3 py-1.5 text-sm');
-    link.href = `#${id}`;
-    navigation.append(link);
     return panel;
   }
 
@@ -131,10 +161,12 @@ export async function mountAdmin(root) {
     const form = node('form', '', 'mt-4 grid min-w-0 gap-3 sm:grid-cols-2');
     const read = populate(form);
     const button = action('保存', null, 'submit');
-    form.append(button);
+    const feedback = node('p', '', 'admin-status self-center text-sm text-ink-secondary');
+    feedback.setAttribute('role', 'status');
+    form.append(button, feedback);
     form.addEventListener('submit', event => {
       event.preventDefault();
-      run(button, () => save(read(new FormData(form))));
+      run(button, () => save(read(new FormData(form))), { feedback });
     });
     details.append(form);
     panel.append(details);
@@ -161,14 +193,15 @@ export async function mountAdmin(root) {
         const mock = kind.value === 'mock';
         url.disabled = key.disabled = mock;
         url.readOnly = kind.value === 'fal_video';
-        if (url.readOnly) url.value = 'https://queue.fal.run';
-        else if (url.value === 'https://queue.fal.run') url.value = '';
+        const queue = data['provider-options'].fal_queue;
+        if (url.readOnly) url.value = queue;
+        else if (url.value === queue) url.value = '';
         key.required = !mock && !provider.key_mask;
       }
       kind.addEventListener('change', updateFields);
       updateFields();
       return values => ({
-        name: values.get('name'), kind: kind.value, base_url: values.get('base_url') || null,
+        name: values.get('name'), kind: kind.value, base_url: values.get('base_url')?.trim() || null,
         api_key: values.get('api_key') || null,
         timeout_seconds: Number(values.get('timeout_seconds')), enabled: values.get('enabled') === 'on',
       });
@@ -178,19 +211,43 @@ export async function mountAdmin(root) {
 
   function modelForm(panel, model = {}) {
     editForm(panel, model.id ? `编辑 ${model.label}` : '新增模型', form => {
-      const providerOptions = Object.fromEntries(data.providers.map(item => [item.id, item.name]));
-      field(form, 'provider_id', '服务商', {
-        choices: providerOptions, value: model.provider_id ?? data.providers[0]?.id,
+      const { adapter_capabilities: adapterCapabilities, fal_models: falModels } = data['provider-options'];
+      const candidates = data.providers.filter(item => !model.id || adapterCapabilities[item.kind].includes(model.capability));
+      const providerOptions = Object.fromEntries(candidates.map(item => [item.id, item.name]));
+      const provider = field(form, 'provider_id', '服务商', {
+        choices: providerOptions, value: model.provider_id ?? candidates[0]?.id,
       });
       field(form, 'label', '显示名称', { value: model.label, maxLength: 120 });
-      field(form, 'model_id', '供应商模型 ID', { value: model.model_id, maxLength: 160 });
       const capability = field(form, 'capability', '能力类型', {
-        choices: capabilities, value: model.capability ?? 'llm.chat', disabled: Boolean(model.id),
+        choices: {}, disabled: Boolean(model.id),
       });
+      const modelId = field(form, 'model_id', '供应商模型 ID', { value: model.model_id, maxLength: 160 });
+      const falModelId = field(form, 'fal_model_id', 'fal 模型 ID', { choices: {} });
       field(form, 'parameters', '模型参数（JSON）', {
         value: JSON.stringify(model.parameters ?? {}), maxLength: 4000,
       });
       enabledField(form, model.enabled);
+
+      function updateModelIds(preferred = falModelId.value) {
+        const kind = candidates.find(item => item.id === provider.value)?.kind;
+        const useFal = kind === 'fal_video';
+        const ids = useFal ? falModels[capability.value] ?? [] : [];
+        setOptions(falModelId, Object.fromEntries(ids.map(id => [id, id])), preferred);
+        falModelId.closest('label').hidden = falModelId.disabled = !useFal;
+        modelId.closest('label').hidden = modelId.disabled = useFal;
+      }
+
+      function updateCapabilities(preferred = capability.value) {
+        const kind = candidates.find(item => item.id === provider.value)?.kind;
+        const choices = Object.fromEntries(Object.entries(capabilities)
+          .filter(([id]) => adapterCapabilities[kind]?.includes(id)));
+        setOptions(capability, choices, preferred);
+        updateModelIds(model.model_id);
+      }
+
+      provider.addEventListener('change', () => updateCapabilities());
+      capability.addEventListener('change', () => updateModelIds());
+      updateCapabilities(model.capability);
       return values => {
         let parameters;
         try {
@@ -198,8 +255,11 @@ export async function mountAdmin(root) {
         } catch {
           throw new Error('模型参数须为有效 JSON');
         }
+        if (!parameters || Array.isArray(parameters) || typeof parameters !== 'object') {
+          throw new Error('模型参数须为 JSON 对象，例如 {}');
+        }
         return {
-          provider_id: values.get('provider_id'), label: values.get('label'), model_id: values.get('model_id'),
+          provider_id: values.get('provider_id'), label: values.get('label'), model_id: values.get('model_id') ?? values.get('fal_model_id'),
           capability: capability.value, parameters, enabled: values.get('enabled') === 'on',
         };
       };
@@ -210,10 +270,10 @@ export async function mountAdmin(root) {
   function routeForm(panel, capability, route, options) {
     editForm(panel, capabilities[capability], form => {
       field(form, 'primary_model_id', '默认模型', {
-        choices: { '': '请选择', ...options }, value: route?.primary_model_id,
+        choices: { '': '请选择', ...options }, value: Object.hasOwn(options, route?.primary_model_id) ? route.primary_model_id : '',
       });
       field(form, 'fallback_model_id', '备用模型', {
-        choices: { '': '无', ...options }, value: route?.fallback_model_id, required: false,
+        choices: { '': '无', ...options }, value: Object.hasOwn(options, route?.fallback_model_id) ? route.fallback_model_id : '', required: false,
       });
       return values => ({
         primary_model_id: values.get('primary_model_id'), fallback_model_id: values.get('fallback_model_id') || null,
@@ -221,79 +281,138 @@ export async function mountAdmin(root) {
     }, body => admin.save(`routes/${capability}`, body).then(() => '路由配置已保存'));
   }
 
-  function render() {
-    content.replaceChildren();
-    navigation.replaceChildren();
-    navigation.classList.replace('hidden', 'flex');
-    const providersPanel = section('admin-providers', '服务商');
-    if (!data.providers.length) providersPanel.append(node('p', '暂无服务商', 'text-sm text-ink-secondary'));
-    if (writable) providerForm(providersPanel);
+  function renderOverview() {
+    const panel = section();
+    panel.append(node('h2', 'AI 配置顺序', 'font-serif text-xl font-normal'));
+    const steps = node('ol', '', 'grid gap-2 sm:grid-cols-2');
+    for (const [key, detail] of [
+      ['providers', '填写服务商地址和密钥，检查是否连接成功。'],
+      ['models', '选择服务商，填写供应商模型 ID 和对应能力。'],
+      ['routes', '为需要开放的能力选择默认模型和备用模型。'],
+      ['quotas', '给实际使用该能力的工作空间角色设置每日额度。'],
+    ]) {
+      const item = node('li', '', 'grid gap-1 rounded-2xl border border-ink-primary/10 bg-white/55 p-4');
+      const link = node('a', pages[key].title, 'text-sm font-semibold underline underline-offset-4');
+      link.href = pages[key].path;
+      item.append(link, node('p', detail, 'text-sm text-ink-secondary'));
+      steps.append(item);
+    }
+    panel.append(steps);
+  }
+
+  function renderProviders() {
+    const panel = section();
+    const origins = data['provider-options'].approved_origins;
+    panel.append(node('p', origins.length
+      ? `已批准的 OpenAI 兼容来源：${origins.join('、')}`
+      : '服务器还没有批准任何 OpenAI 兼容来源。', 'text-sm text-ink-secondary'));
+    if (!data.providers.length) panel.append(node('p', '暂无服务商', 'text-sm text-ink-secondary'));
+    if (writable) providerForm(panel);
     for (const provider of data.providers) {
-      const state = provider.enabled ? '已启用' : '已停用';
-      providersPanel.append(node('p', `${provider.name} · ${kinds[provider.kind]} · ${state} · ${provider.key_mask ?? '无密钥'}`, 'text-sm'));
+      const state = !provider.enabled ? '已停用' : provider.available ? '已启用' : '配置不可用';
+      panel.append(node('p', `${provider.name} · ${kinds[provider.kind]} · ${state} · ${provider.key_mask ?? '无密钥'}`, 'text-sm'));
       if (!writable) continue;
-      providerForm(providersPanel, provider);
+      providerForm(panel, provider);
       if (provider.enabled && provider.kind !== 'fal_video') {
+        const feedback = node('p', '', 'admin-status text-sm text-ink-secondary');
+        feedback.setAttribute('role', 'status');
         const test = action(`测试 ${provider.name}`, () => run(test, async () => {
           const result = await admin.save(`providers/${provider.id}/test`, undefined, 'POST');
           const label = result.mock ? 'Mock 测试' : '连接测试';
-          return `${label}${result.ok ? '通过' : '失败'}`;
-        }));
-        providersPanel.append(test);
+          return result.ok ? `${label}通过` : result.reason ?? `${label}失败`;
+        }, { reload: false, feedback }));
+        panel.append(test, feedback);
       }
     }
+  }
 
-    const modelsPanel = section('admin-models', '模型');
-    if (!data.models.length) modelsPanel.append(node('p', '暂无模型', 'text-sm text-ink-secondary'));
-    if (writable && data.providers.length) modelForm(modelsPanel);
-    for (const model of data.models) {
-      modelsPanel.append(node('p', `${model.label} · ${capabilities[model.capability]} · ${model.enabled ? '已启用' : '已停用'}`, 'text-sm'));
-      if (writable) modelForm(modelsPanel, model);
+  function renderModels() {
+    const panel = section();
+    if (!data.models.length) panel.append(node('p', '暂无模型', 'text-sm text-ink-secondary'));
+    if (!data.providers.length && writable) {
+      const link = node('a', '先创建服务商，再添加模型', 'text-sm underline underline-offset-4');
+      link.href = pages.providers.path;
+      panel.append(link);
     }
+    if (writable && data.providers.length) modelForm(panel);
+    for (const model of data.models) {
+      const provider = data.providers.find(item => item.id === model.provider_id);
+      panel.append(node('p', `${model.label} · ${provider?.name ?? '未知服务商'} · ${capabilities[model.capability]} · ${model.enabled ? '已启用' : '已停用'}`, 'text-sm'));
+      if (writable) modelForm(panel, model);
+    }
+  }
 
-    const routesPanel = section('admin-routing', '能力路由');
+  function renderRoutes() {
+    const panel = section();
+    const approvedProviders = new Set(data.providers.filter(item => item.available).map(item => item.id));
     for (const [capability, title] of Object.entries(capabilities)) {
       const matches = data.models.filter(item => item.capability === capability);
-      const options = Object.fromEntries(matches.map(item => [item.id, item.label]));
+      const available = matches.filter(item => item.enabled && approvedProviders.has(item.provider_id));
+      const options = Object.fromEntries(available.map(item => [item.id, item.label]));
       const route = data.routes.find(item => item.capability === capability);
-      const summary = route ? `${options[route.primary_model_id]} / ${options[route.fallback_model_id] ?? '无备用'}` : '未配置';
-      routesPanel.append(node('p', `${title} · ${summary}`, 'text-sm'));
-      if (writable && matches.length) routeForm(routesPanel, capability, route, options);
+      function label(id, empty) {
+        if (!id) return empty;
+        return options[id] ?? `${matches.find(item => item.id === id)?.label ?? '模型不可用'}（不可用）`;
+      }
+      const summary = route ? `${label(route.primary_model_id, '无默认')} / ${label(route.fallback_model_id, '无备用')}` : '未配置';
+      panel.append(node('p', `${title} · ${summary}`, 'text-sm'));
+      if (!writable) continue;
+      if (available.length) routeForm(panel, capability, route, options);
+      else panel.append(node('p', '此能力暂时没有可用模型', 'text-sm text-ink-secondary'));
     }
+    if (writable) {
+      const link = node('a', '管理模型', 'text-sm underline underline-offset-4');
+      link.href = pages.models.path;
+      panel.append(link);
+    }
+  }
 
-    const policyPanel = section('admin-quotas', '角色额度');
-    if (!data.policies.length) policyPanel.append(node('p', '暂无额度配置', 'text-sm text-ink-secondary'));
+  function renderQuotas() {
+    const panel = section();
+    if (!data.policies.length) panel.append(node('p', '暂无额度配置', 'text-sm text-ink-secondary'));
     for (const policy of data.policies) {
-      policyPanel.append(node('p', `${capabilities[policy.capability]} · ${roles[policy.role]} · ${policy.daily_limit} 次/日`, 'text-sm'));
+      panel.append(node('p', `${capabilities[policy.capability]} · ${roles[policy.role]} · ${policy.daily_limit} 次/日`, 'text-sm'));
     }
-    if (writable) editForm(policyPanel, '设置每日调用次数', form => {
-      field(form, 'capability', '能力', { choices: capabilities, value: 'llm.chat' });
-      field(form, 'role', '角色', { choices: roles, value: 'creator' });
-      field(form, 'daily_limit', '每日次数（0 为禁用）', { type: 'number', min: 0, max: 100000, value: 0 });
+    if (writable) editForm(panel, '设置每日调用次数', form => {
+      const capability = field(form, 'capability', '能力', { choices: capabilities, value: 'llm.chat' });
+      const role = field(form, 'role', '工作空间角色', { choices: roles, value: 'workspace_owner' });
+      const limit = field(form, 'daily_limit', '每日次数（0 为禁用）', { type: 'number', min: 0, max: 100000, value: 0 });
+      function showCurrentLimit() {
+        limit.value = data.policies.find(item => item.capability === capability.value && item.role === role.value)?.daily_limit ?? 0;
+      }
+      capability.addEventListener('change', showCurrentLimit);
+      role.addEventListener('change', showCurrentLimit);
+      showCurrentLimit();
       return values => ({
         capability: values.get('capability'), role: values.get('role'), daily_limit: Number(values.get('daily_limit')),
       });
     }, ({ capability, role, daily_limit }) => admin.save(`policies/${capability}/${role}`, { daily_limit })
       .then(() => '角色额度已保存'));
+  }
 
-    if (writable) {
-      const mailPanel = section('admin-email', '邮件服务');
-      const { host, port, sender, starttls } = data.email;
-      mailPanel.append(node('p', `${host}:${port} · ${sender} · ${starttls ? 'STARTTLS' : '无 STARTTLS'}`, 'text-sm'));
-      const test = action('发送测试邮件到当前账号', () => run(test, async () => {
-        const result = await admin.save('email/test', undefined, 'POST');
-        return result.ok ? '测试邮件已发送' : '邮件发送失败';
-      }));
-      mailPanel.append(test);
+  function renderEmail() {
+    const panel = section();
+    const { configured, host, port, sender, starttls } = data.email;
+    if (!configured) {
+      panel.append(node('p', '尚未配置 SMTP。启用邮箱注册、重置密码和测试邮件需要在服务器设置 SMTP。', 'text-sm text-ink-secondary'));
+      return;
     }
+    panel.append(node('p', `${host}:${port} · ${sender} · ${starttls ? 'STARTTLS' : '无 STARTTLS'}`, 'text-sm'));
+    const test = action('发送测试邮件到当前账号', () => run(test, async () => {
+      const result = await admin.save('email/test', undefined, 'POST');
+      return result.ok ? '测试邮件已发送' : '邮件发送失败，请检查服务器 SMTP 的连接和凭据。';
+    }, { reload: false }));
+    panel.append(test);
+  }
 
-    const videoUsage = section('admin-video', '视频用量');
-    const usage = data['video-usage', 'ai-usage'];
+  function renderVideo() {
+    const panel = section();
+    const usage = data['video-usage'];
     const total = Object.values(usage).reduce((count, value) => count + value, 0);
-    videoUsage.append(node('p', '今日 UTC', 'text-sm text-ink-secondary'));
-    const metrics = node('dl', '', 'grid grid-cols-2 gap-2');
+    panel.append(node('p', '今日 UTC', 'text-sm text-ink-secondary'));
+    const metrics = node('dl', '', 'grid grid-cols-2 gap-2 sm:grid-cols-4');
     for (const [title, value] of [
-      ['已占用', total],
+      ['已提交', total],
       ['处理中', (usage.queued ?? 0) + (usage.submitting ?? 0) + (usage.processing ?? 0)],
       ['完成', usage.completed ?? 0],
       ['失败', usage.failed ?? 0],
@@ -302,31 +421,60 @@ export async function mountAdmin(root) {
       metric.append(node('dt', title, 'text-xs text-ink-secondary'), node('dd', String(value), 'mt-1 font-serif text-xl'));
       metrics.append(metric);
     }
-    videoUsage.append(metrics);
+    panel.append(metrics);
+  }
 
-    const modelUsage = section('模型调用 · 今日 UTC');
+  function renderUsage() {
+    const panel = section();
+    panel.append(node('p', '今日 UTC', 'text-sm text-ink-secondary'));
     for (const row of data['ai-usage']) {
       const success = Math.round(100 * row.succeeded / row.calls);
-      modelUsage.append(node('p', `${capabilities[row.capability] ?? row.capability} · ${row.label ?? '历史任务'} · ${row.calls} 次 · 成功率 ${success}% · 平均 ${row.mean_ms} ms · Token ${row.tokens ?? '未上报'} · 预估 USD ${row.estimated_usd ?? '未配置'}`, 'text-sm'));
+      panel.append(node('p', `${capabilities[row.capability] ?? row.capability} · ${row.label ?? '历史任务'} · ${row.calls} 次 · 成功率 ${success}% · 平均 ${row.mean_ms} ms · Token ${row.tokens ?? '未上报'} · 预估 USD ${row.estimated_usd ?? '未配置'}`, 'text-sm'));
     }
-    if (!data['ai-usage'].length) modelUsage.append(node('p', '今日暂无调用记录', 'text-sm'));
+    if (!data['ai-usage'].length) panel.append(node('p', '今日暂无调用记录', 'text-sm text-ink-secondary'));
+  }
 
-    const auditPanel = section('admin-audit', '近期审计', true);
-    if (!data.audit.length) auditPanel.append(node('p', '暂无审计记录', 'text-sm text-ink-secondary'));
+  function renderAudit() {
+    const panel = section();
+    if (!data.audit.length) panel.append(node('p', '暂无审计记录', 'text-sm text-ink-secondary'));
     for (const item of data.audit) {
       const timestamp = new Date(item.created_at).toLocaleString();
-      auditPanel.append(node('p', `${timestamp} · ${item.action} · ${item.target}`, 'break-words border-b border-ink-primary/10 pb-3 text-sm text-ink-secondary'));
+      panel.append(node('p', `${timestamp} · ${item.action} · ${item.target}`, 'break-words border-b border-ink-primary/10 pb-3 text-sm text-ink-secondary'));
     }
   }
 
+  const renderers = {
+    overview: renderOverview, providers: renderProviders, models: renderModels, routes: renderRoutes,
+    quotas: renderQuotas, email: renderEmail, video: renderVideo, usage: renderUsage, audit: renderAudit,
+  };
+
   try {
     writable = (await admin.get('me')).role === 'platform_super_admin';
+    for (const [key, item] of Object.entries(pages)) {
+      if (item.writerOnly && !writable) continue;
+      const link = node('a', item.title, 'admin-section-link inline-flex min-h-10 shrink-0 items-center rounded-full px-3 text-sm');
+      link.href = item.path;
+      if (key === page) link.setAttribute('aria-current', 'page');
+      navigation.append(link);
+    }
+    navigation.classList.replace('hidden', 'flex');
+    if (!page) {
+      status.textContent = '请选择上方的栏目。';
+      return;
+    }
+    if (pages[page].writerOnly && !writable) {
+      status.textContent = '此页面需要平台管理员权限。';
+      return;
+    }
     await refresh();
     status.textContent = writable ? '' : '运营只读权限';
-    if (location.hash.startsWith('#admin-')) {
-      document.getElementById(location.hash.slice(1))?.scrollIntoView();
-    }
   } catch (error) {
-    status.textContent = error.status === 401 ? '请先在工作台登录，再进入管理后台。' : error.message;
+    if (error.status === 401) {
+      const link = node('a', '登录', 'ml-2 underline underline-offset-4');
+      link.href = '/login';
+      status.replaceChildren('请先登录，再进入管理后台。', link);
+    } else {
+      status.textContent = error.message;
+    }
   }
 }

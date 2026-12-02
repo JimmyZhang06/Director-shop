@@ -16,6 +16,8 @@ def send_code(email: str, purpose: str, code: str):
 
 
 def send_message(message: EmailMessage):
+    if not config.SMTP_HOST:
+        raise OSError("SMTP is not configured")
     with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=5) as smtp:
         if config.SMTP_STARTTLS:
             smtp.starttls(context=ssl.create_default_context())

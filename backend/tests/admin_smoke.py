@@ -24,6 +24,9 @@ class AdminSmoke(auth.AuthSmoke):
         operator_email = self.signup(operator)
         self.change_role(operator_email, "platform_operator")
         self.call(operator, "GET", "/admin/providers", 200)
+        options = self.call(operator, "GET", "/admin/provider-options", 200)
+        self.assertIn("https://api.openai.com", options["approved_origins"])
+        self.assertEqual(options["adapter_capabilities"]["fal_video"], ["image.generate", "video.generate"])
         suffix = uuid4().hex[:8]
         mock = {"name": f"Mock {suffix}", "kind": "mock"}
         self.call(operator, "POST", "/admin/providers", 403, mock)
@@ -53,11 +56,14 @@ class AdminSmoke(auth.AuthSmoke):
         model = {"provider_id": provider["id"], "label": f"Mock {suffix}",
                  "model_id": "mock-chat", "capability": "llm.chat"}
         primary = self.call(admin, "POST", "/admin/models", 201, model)
+        self.call(admin, "POST", "/admin/models", 422, {**model, "capability": "speech.tts"})
+        self.call(admin, "POST", "/admin/models", 422, {**model, "parameters": {"max_tokens": 50}})
         fallback = self.call(admin, "POST", "/admin/models", 201, {**model, "model_id": "mock-fallback"})
         route = {"primary_model_id": primary["id"], "fallback_model_id": fallback["id"]}
         self.call(admin, "PUT", "/admin/routes/speech.tts", 422, route)
         self.call(admin, "PUT", "/admin/routes/llm.chat", 200, route)
         self.call(admin, "PUT", "/admin/models/" + primary["id"], 200, {**model, "enabled": False})
+        self.call(admin, "PUT", "/admin/routes/llm.chat", 422, route)
         available = self.call(admin, "GET", "/admin/routes/llm.chat/available", 200)
         self.assertEqual(available, [{"model_id": fallback["id"], "mock": True}])
         self.call(admin, "PUT", "/admin/policies/llm.chat/creator", 200, {"daily_limit": 30})

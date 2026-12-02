@@ -265,7 +265,7 @@ docker compose -p director-platform exec api \
 
 ## AI 服务配置
 
-管理后台入口：/admin。
+管理后台从 `/admin` 进入。服务商、模型、能力路由、角色额度、邮件、视频用量、模型调用和近期审计各有独立页面。
 
 ### Provider 配置字段
 
@@ -318,7 +318,9 @@ docker compose -p director-platform exec api \
 
 连接测试调用 `GET {base_url}/models`。聊天和视觉分析调用 `POST {base_url}/chat/completions`，要求模型返回 JSON 对象。聊天参数支持 `temperature` 和 `max_tokens`。原聊天入口只允许更新已有镜头，完整分镜方案需使用「导演分镜规划」并由用户确认。
 
-AI_PROVIDER_ORIGINS 用于限制可访问的服务商 HTTPS 来源。默认仅允许 https://api.openai.com；自定义服务商需将其来源加入白名单。服务商密钥使用 CREDENTIAL_ENCRYPTION_KEY 对应的 Fernet 密钥加密保存。
+`AI_PROVIDER_ORIGINS` 用于限制可访问的服务商 HTTPS 来源，默认仅允许 `https://api.openai.com`。接入 DeepSeek 时，在服务器环境变量中添加 `https://api.deepseek.com`，重启 API 和 Worker，然后在服务商页使用该地址和 OpenAI 兼容适配器。白名单按来源填写，多个来源用英文逗号分隔。服务商密钥使用 `CREDENTIAL_ENCRYPTION_KEY` 对应的 Fernet 密钥加密保存。
+
+邮件服务页显示部署时填写的 SMTP 配置。线上使用 STARTTLS，并通过服务器设置 `SMTP_HOST`、`SMTP_PORT`、`SMTP_USERNAME`、`SMTP_PASSWORD` 和 `EMAIL_FROM`。留空 `SMTP_HOST` 会关闭邮件发送。
 
 ## 云端视频生成
 
