@@ -9,7 +9,7 @@ const views = {
   reset: { title: '重置密码', submit: '保存新密码', code: true, password: '新密码', next: ['forgot', 'login'] },
 };
 
-export function initAccount(button, { openCloud, resetCloud }) {
+export function initAccount(button, { openCloud, resetCloud, openCatalog }) {
   const dialog = document.createElement('dialog');
   dialog.className = 'account-dialog milk-card text-ink-primary';
   dialog.innerHTML = `
@@ -38,6 +38,7 @@ export function initAccount(button, { openCloud, resetCloud }) {
       <ul data-workspaces class="my-3 grid gap-1 text-sm"></ul>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="voice-orb account-submit" data-cloud>云端项目</button>
+        <button type="button" class="account-option" data-catalog>商家与商品</button>
         <a class="account-link" href="/admin" data-admin hidden>管理后台</a>
       </div>
       <div class="account-nav mt-5 flex flex-wrap gap-x-4 gap-y-2">
@@ -127,6 +128,10 @@ export function initAccount(button, { openCloud, resetCloud }) {
   find('[data-cloud]').addEventListener('click', () => {
     dialog.close();
     openCloud();
+  });
+  find('[data-catalog]').addEventListener('click', () => {
+    dialog.close();
+    openCatalog();
   });
   find('[data-close]').addEventListener('click', () => dialog.close());
   form.addEventListener('submit', async event => {

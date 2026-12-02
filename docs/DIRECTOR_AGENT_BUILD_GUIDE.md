@@ -8,6 +8,10 @@
 
 ---
 
+## 实施状态
+
+里程碑 0–7 的代码入口分别位于 Agent 编排、商家与素材目录、分镜规划、参考片分析、关键帧 Worker、视频 Worker、语音服务和模型运行统计模块。启动与验证命令见仓库 README。以下「当前仓库基线」描述实施前的版本，便于对照迁移中的兼容性要求。真实供应商输出和账单仍需在配置凭据后验收。
+
 ## 1. 目标：最终要构建什么
 
 本指南说明如何在当前 DIRECTOR 仓库基础上，把现有的云端分镜对话能力逐步建设为真正可用的 AI 导演工作流。
@@ -880,6 +884,8 @@ received
 - 补充 Prompt 版本标识和结构化日志。
 - 增加模糊请求、越界修改、无效镜头 ID 和注入测试。
 
+实现入口为 `backend/app/agent/orchestrator.py`，专项验收脚本为 `backend/tests/agent_smoke.py`。本阶段复用现有会话与分镜表，独立的 Agent Run 和工具执行轨迹留待后续里程碑。
+
 **验收标准**
 
 - 旧前端功能不回归。
@@ -889,6 +895,8 @@ received
 - 跨 Workspace 查询和修改均被拒绝。
 
 ### Milestone 1：商家档案与商品目录
+
+实现入口为 `backend/app/catalog.py` 和 `backend/app/assets.py`，数据库迁移为 `0005`。本地开发用 SeaweedFS，生产可连接私有 S3 兼容桶。
 
 **工作内容**
 
@@ -906,6 +914,8 @@ received
 - 原有本地 IndexedDB 素材功能仍可用。
 
 ### Milestone 2：Director Planner 与创意上下文
+
+实现入口为 `backend/app/agent/runs.py`，数据库迁移为 `0006`。规划、预览和确认由工作台的「导演分镜规划」提供，兼容原云端聊天。
 
 **工作内容**
 

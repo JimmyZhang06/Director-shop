@@ -26,6 +26,15 @@ services:
     image: axllent/mailpit:v1.27
     ports:
       - "127.0.0.1:8025:8025"
+  object-storage:
+    image: chrislusf/seaweedfs:4.17
+    command: ["server", "-ip=localhost", "-ip.bind=0.0.0.0", "-dir=/data", "-s3", "-s3.config=/etc/director/s3.json"]
+    environment:
+      NO_PROXY: localhost,127.0.0.1
+      no_proxy: localhost,127.0.0.1
+    volumes:
+      - objectdata:/data
+      - ./backend/object-storage.dev.json:/etc/director/s3.json:ro
   api:
     image: director-platform-api
     build: ./backend
@@ -34,6 +43,8 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://director:director_dev@postgres:5432/director
       REDIS_URL: redis://redis:6379/0
+      NO_PROXY: localhost,127.0.0.1,object-storage,postgres,redis,mail
+      no_proxy: localhost,127.0.0.1,object-storage,postgres,redis,mail
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=3)"]
       interval: 5s
@@ -48,6 +59,8 @@ services:
         condition: service_healthy
       mail:
         condition: service_started
+      object-storage:
+        condition: service_started
   video-worker:
     image: director-platform-api
     command: ["python", "-m", "app.video_worker"]
@@ -55,6 +68,8 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://director:director_dev@postgres:5432/director
       REDIS_URL: redis://redis:6379/0
+      NO_PROXY: localhost,127.0.0.1,object-storage,postgres,redis,mail
+      no_proxy: localhost,127.0.0.1,object-storage,postgres,redis,mail
     depends_on:
       api:
         condition: service_healthy
@@ -62,3 +77,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  objectdata:

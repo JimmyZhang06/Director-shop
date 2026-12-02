@@ -7,13 +7,13 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
-from . import config, mail, providers, video_provider
-from .models import AIAccessPolicy, AIModel, AIRoute, AuditLog, Provider, User, VideoJob
+from . import config, image_provider, mail, providers, video_provider
+from .models import AIAccessPolicy, AIModel, AIInvocation, AIRoute, AuditLog, Provider, User, VideoJob
 from .security import CurrentUser, Db, limit
 from .videos import today
 
 router = APIRouter(prefix="/admin", tags=["admin"])
-Capability = Literal["llm.chat", "speech.stt", "speech.tts", "image.generate", "video.generate"]
+Capability = Literal["llm.chat", "speech.stt", "speech.tts", "image.generate", "video.generate", "vision.analyze"]
 Role = Literal["workspace_owner", "workspace_admin", "creator", "editor", "viewer"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Kind = Literal["mock", "openai_compatible", "fal_video"]
@@ -150,7 +150,7 @@ def test_provider(provider_id: UUID, request: Request, user: Writer, db: Db):
     if not provider.enabled:
         raise HTTPException(409, "服务商已停用")
     if provider.kind == "fal_video":
-        raise HTTPException(422, "fal 密钥通过实际视频任务验证，提交会产生费用")
+        raise HTTPException(422, "fal 密钥通过实际生成任务验证，提交会产生费用")
     ok = providers.ADAPTERS[provider.kind].check(provider)
     save(db, request, user, "provider.test.ok" if ok else "provider.test.failed", provider.id)
     return {"ok": ok, "mock": provider.kind == "mock"}
@@ -166,11 +166,25 @@ def validate_model(db, data):
     if not provider:
         raise HTTPException(404, "服务商不存在")
     if provider.kind == "fal_video":
-        if data.capability != "video.generate" or data.model_id != video_provider.MODEL or data.parameters:
-            raise HTTPException(422, "请使用受支持的 fal Kling 视频模型，并将参数设为 {}")
-    if provider.kind == "openai_compatible" and data.capability == "video.generate":
-        raise HTTPException(422, "此适配器尚未支持视频生成")
-    if set(data.parameters) - {"temperature", "max_tokens", "voice", "speed", "size"}:
+        models = {"video.generate": {video_provider.MODEL, video_provider.IMAGE_MODEL}, "image.generate": image_provider.IMAGE_MODELS}
+        if data.model_id not in models.get(data.capability, set()):
+            raise HTTPException(422, "请使用受支持的 fal 模型")
+    if provider.kind == "mock" and data.capability not in {"llm.chat", "speech.stt", "vision.analyze"}:
+        raise HTTPException(422, "Mock 适配器未实现该能力")
+    if provider.kind == "openai_compatible" and data.capability in {"image.generate", "video.generate"}:
+        raise HTTPException(422, "此适配器未实现图片或视频生成")
+    supported = {"llm.chat": {"temperature", "max_tokens"},
+                 "vision.analyze": {"temperature", "max_tokens"}, "speech.tts": {"voice"},
+                 "image.generate": {"estimated_usd_per_image"}, "video.generate": {"estimated_usd_per_second"}}
+    for name in {"estimated_usd_per_image", "estimated_usd_per_second"} & data.parameters.keys():
+        price = data.parameters[name]
+        if type(price) not in (float, int) or not 0 <= price <= 1000:
+            raise HTTPException(422, "预估单价须为 0–1000 美元")
+    if data.capability == "speech.tts" and "voice" in data.parameters:
+        voice = data.parameters["voice"]
+        if not isinstance(voice, str) or not 0 < len(voice) <= 80:
+            raise HTTPException(422, "音色必须是有效字符串")
+    if set(data.parameters) - supported.get(data.capability, set()):
         raise HTTPException(422, "模型参数包含不支持的字段")
 
 
@@ -272,3 +286,18 @@ def video_usage(user: Reader, db: Db):
         VideoJob.created_at >= today()
     ).group_by(VideoJob.status))
     return dict(rows.all())
+
+
+@router.get("/ai-usage")
+def ai_usage(user: Reader, db: Db):
+    rows = db.execute(select(
+        AIInvocation.capability, AIInvocation.model_id, AIModel.label,
+        func.count(), func.count().filter(AIInvocation.succeeded),
+        func.avg(AIInvocation.elapsed_ms), func.sum(AIInvocation.tokens), func.sum(AIInvocation.estimated_usd),
+    ).outerjoin(AIModel).where(AIInvocation.created_at >= today()).group_by(
+        AIInvocation.capability, AIInvocation.model_id, AIModel.label,
+    ).order_by(AIInvocation.capability, AIModel.label)).all()
+    return [{"capability": capability, "model_id": model_id, "label": label, "calls": count, "succeeded": succeeded,
+             "mean_ms": round(float(mean)), "tokens": tokens,
+             "estimated_usd": float(cost) if cost is not None else None}
+            for capability, model_id, label, count, succeeded, mean, tokens, cost in rows]

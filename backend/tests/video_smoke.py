@@ -2,7 +2,7 @@
 
 import json
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi.testclient import TestClient
@@ -13,7 +13,8 @@ from app import video_provider, video_worker
 from app.config import FRONTEND_ORIGIN
 from app.db import engine
 from app.main import app
-from app.models import AIAccessPolicy, AIModel, AIRoute, LoginSession, Membership, Provider, User, VideoJob, Workspace, now
+from app.models import Asset, AIAccessPolicy, AIModel, AIRoute, LoginSession, Membership, Provider, User, VideoJob, Workspace, now
+from app.object_storage import remove
 from app.providers import encrypt
 from app.security import COOKIE, digest
 from datetime import timedelta
@@ -79,6 +80,8 @@ def main():
 
     def respond(request):
         calls.append(request)
+        if str(request.url) == media:
+            return httpx.Response(200, content=b"\0\0\0\x18ftypmp42" + bytes(32))
         assert request.headers["Authorization"] == "Key test-only-no-network"
         if request.method == "POST":
             assert str(request.url) == f"{video_provider.QUEUE}/{video_provider.MODEL}"
@@ -103,7 +106,12 @@ def main():
         assert video_worker.step()
     result = reader.get(path).json()[0]
     assert result["status"] == "completed" and result["video_url"] == media
-    assert [call.method for call in calls] == ["POST", "GET", "GET"]
+    assert [call.method for call in calls] == ["POST", "GET", "GET", "GET"]
+    assert result["asset_id"]
+    with Session(engine) as db:
+        asset = db.get(Asset, UUID(result["asset_id"]))
+        assert asset.kind == "generated_video"
+        remove(asset.storage_key)
     print("Video API, role/quota, idempotency, worker and fal HTTP contract passed.")
 
 

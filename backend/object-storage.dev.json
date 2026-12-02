@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "director-dev",
+      "credentials": [
+        { "accessKey": "director_dev", "secretKey": "director_dev_storage" }
+      ],
+      "actions": ["Admin", "Read", "Write", "List"]
+    }
+  ]
+}

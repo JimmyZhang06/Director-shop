@@ -7,6 +7,10 @@
 
 ---
 
+## 实施后说明
+
+本文件的架构和执行时序保留兼容 `/chat` 的基线。新建分镜方案走独立的 Agent Run 流程，可引用商家、商品与参考片，确认后写入分镜。关键帧与视频任务继续由用户从生成窗口提交。最新配置与入口以仓库 README 为准。
+
 ## 1. 文档目的与设计结论
 
 本文用于说明 DIRECTOR 当前导演 Agent 的真实实现、输入输出契约、执行链路、权限与安全边界，并给出与现有代码兼容的后续演进方案。
@@ -70,13 +74,14 @@ flowchart TD
     LOCAL --> STATE["浏览器内存状态 / 分镜版本"]
     MODE -->|"云端项目模式"| CLIENT["sendCloudChat"]
     CLIENT --> API["POST /api/v1/projects/{id}/chat"]
-    API --> AUTH["成员角色 / 请求限流 / Redis 项目锁"]
+    API --> SERVICE["Agent Service"]
+    SERVICE --> AUTH["成员角色 / 请求限流 / Redis 项目锁"]
     AUTH --> REV["幂等键与 expected_revision 校验"]
     REV --> CTX["读取当前分镜 + 最近 8 轮对话"]
     CTX --> ROUTE["llm.chat 主备模型路由"]
     ROUTE --> MODEL["Mock / OpenAI Compatible"]
     MODEL --> JSON["AgentReply JSON 结构化输出"]
-    JSON --> VALID["Pydantic Schema + 操作应用 + 全量分镜校验"]
+    JSON --> VALID["AgentPlan + 操作应用 + 全量分镜校验"]
     VALID --> SAVE["写入 conversation_turns / storyboard_versions"]
     SAVE --> DB[("PostgreSQL")]
     SAVE --> RESULT["返回最新项目详情与分镜"]
@@ -147,7 +152,7 @@ flowchart TD
 
 ### 3.4 当前 System Prompt
 
-当前 Prompt 位于 backend/app/providers.py 的 OpenAICompatibleAdapter.chat 中，主要约束为：
+当前 Prompt 由 `backend/app/agent/prompts.py` 提供，版本为 `director-storyboard-v1`。主要约束包括：
 
 - Agent 身份：短视频分镜导演。
 - 输出格式：只返回 AgentReply 对应的 JSON 对象。
@@ -158,7 +163,7 @@ flowchart TD
 
 Prompt 会拼接 Pydantic 生成的 JSON Schema，并通过 OpenAI 兼容 Chat Completions 的 JSON Object 模式请求模型。
 
-当前 Prompt 尚未实现独立文件管理、版本号、灰度发布、A/B 测试或自动回归测试。
+服务日志包含请求 ID、Prompt 版本、实际模型配置 ID 和结果。日志仅记录上述诊断字段、事件类型、项目 ID 与受控意图或错误类型。灰度发布和 A/B 测试留待后续。
 
 ## 4. 当前 Agent 的输入输出契约
 
@@ -595,8 +600,10 @@ backend/tests/video_smoke.py 验证独立视频 API 的角色、额度、幂等�
 | 聊天入口 | src/features/chat/chat.js | 区分本地模式和云端模式 |
 | 云端项目状态 | src/features/projects/cloud.js | 云端项目、保存、版本和聊天调用 |
 | API 客户端 | src/services/project-api.js、src/services/api-client.js | 前端请求封装 |
-| 聊天 API / 上下文 | backend/app/projects.py | 权限、额度、幂等、锁、上下文和版本写入 |
-| 模型适配器 / Prompt | backend/app/providers.py | Mock、OpenAI Compatible、System Prompt 和路由 |
+| 聊天 API | backend/app/projects.py | 保持现有请求和响应格式 |
+| 对话编排 | backend/app/agent/orchestrator.py | 权限、额度、幂等、锁、上下文和版本写入 |
+| 模型适配器 | backend/app/providers.py | Mock、OpenAI Compatible 和路由 |
+| 受控计划与 Prompt | backend/app/agent/schemas.py、backend/app/agent/prompts.py | 内部 AgentPlan 与版本化模板 |
 | Agent 输出 Schema | backend/app/storyboards.py | Shot、Changes、Operation、AgentReply |
 | 数据模型 | backend/app/models.py | Project、StoryboardVersion、ConversationTurn、AI 配置 |
 | 视频任务 API | backend/app/videos.py | 独立视频任务提交与查询 |

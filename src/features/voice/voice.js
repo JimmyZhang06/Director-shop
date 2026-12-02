@@ -1,3 +1,4 @@
+import { initCloudVoice } from './cloud-voice.js';
 import { state } from '../../app/state.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
 import { applyDirectorInstruction } from '../storyboard/director.js';
@@ -36,8 +37,10 @@ function updateVoiceText(txt) {
   if (txt) document.getElementById('voiceLiveText').textContent = txt;
 }
 export function initVoice(renderAll) {
-  document.getElementById('btnOpenVoice').addEventListener('click', openVoice);
-  document.getElementById('btnCopilotVoice').addEventListener('click', openVoice);
+  const openCloudVoice = initCloudVoice(renderAll);
+  const showVoice = () => state.cloudProject ? openCloudVoice() : openVoice();
+  document.getElementById('btnOpenVoice').addEventListener('click', showVoice);
+  document.getElementById('btnCopilotVoice').addEventListener('click', showVoice);
   document.getElementById('btnCloseVoiceX').addEventListener('click', closeVoice);
   document.querySelectorAll('.voice-sim-btn').forEach(btn => {
     btn.addEventListener('click', () => {

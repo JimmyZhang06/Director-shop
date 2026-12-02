@@ -130,6 +130,12 @@ export function renderEditor(flash = false) {
           <details class="bg-white/60 rounded-2xl border border-ink-primary/8 px-4 py-2.5">
             <summary class="text-xs text-ink-secondary cursor-pointer select-none">展开高级画面提示词 (Visual Prompt)</summary>
             <textarea id="fieldPrompt" rows="2" class="mt-2.5 w-full bg-white/90 border border-ink-primary/10 rounded-xl px-3 py-2 font-mono text-[11px] text-ink-secondary outline-none resize-none">${escapeHtml(shot.prompt)}</textarea>
+            <label class="mt-2 block text-[11px] text-ink-secondary">关键帧提示词
+              <textarea id="fieldImagePrompt" rows="2" maxlength="2500" class="tool-input bg-white/80">${escapeHtml(shot.image_prompt ?? '')}</textarea>
+            </label>
+            <label class="mt-2 block text-[11px] text-ink-secondary">视频提示词
+              <textarea id="fieldVideoPrompt" rows="2" maxlength="2500" class="tool-input bg-white/80">${escapeHtml(shot.video_prompt ?? '')}</textarea>
+            </label>
           </details>
       </div>
     </div>
@@ -159,6 +165,8 @@ export function renderEditor(flash = false) {
   });
   document.getElementById('fieldTransition').addEventListener('change', e => { shot.transition = e.target.value; });
   document.getElementById('fieldLighting').addEventListener('input', e => { shot.lighting = e.target.value; });
+  document.getElementById('fieldImagePrompt').addEventListener('input', e => { shot.image_prompt = e.target.value; });
+  document.getElementById('fieldVideoPrompt').addEventListener('input', e => { shot.video_prompt = e.target.value; });
   document.getElementById('fieldPrompt').addEventListener('input', e => { shot.prompt = e.target.value; });
 
   document.getElementById('btnSwapImg').addEventListener('click', () => {

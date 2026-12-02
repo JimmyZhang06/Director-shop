@@ -3,6 +3,7 @@ import { api } from '../../services/api-client.js';
 import { hasSavedStoryboard } from '../projects/cloud.js';
 
 const labels = { queued: '排队中', submitting: '正在提交', processing: '生成中', completed: '已完成', failed: '生成失败' };
+const reviewLabels = { pending: '待审核', approved: '已通过', rejected: '已拒绝' };
 const roles = new Set(['workspace_owner', 'workspace_admin', 'creator']);
 let dialog;
 
@@ -24,7 +25,24 @@ function setupDialog() {
       <label class="block text-sm">选择已保存的镜头
         <select name="shot" required class="mt-1 block w-full rounded-xl border border-ink-primary/15 bg-white p-2"></select>
       </label>
-      <p class="text-sm text-ink-secondary">每次生成一段 5 秒竖屏视频，占用 1 次额度。供应商按请求计费。</p>
+      <label class="block text-sm">生成内容
+        <select name="kind" class="tool-input bg-white/80"><option value="videos">视频</option><option value="images">关键帧图片</option></select>
+      </label>
+      <label data-reference class="block text-sm" hidden>商品参考图
+        <select name="reference" class="tool-input bg-white/80"></select>
+      </label>
+      <div data-video-settings class="space-y-2">
+        <label class="block text-sm">已审核关键帧
+          <select name="keyframe" class="tool-input bg-white/80"></select>
+        </label>
+        <label class="block text-sm">时长（秒）
+          <input name="duration" type="number" min="3" max="15" value="5" class="tool-input bg-white/80">
+        </label>
+        <label class="block text-sm">画幅
+          <select name="ratio" class="tool-input bg-white/80"><option>9:16</option><option>16:9</option><option>1:1</option></select>
+        </label>
+      </div>
+      <p class="text-sm text-ink-secondary">每个任务占用对应能力的 1 次额度，供应商按请求计费。</p>
       <label class="flex items-start gap-2 text-sm">
         <input name="confirmed" type="checkbox" required class="mt-1">
         <span>我确认分镜内容可合法使用，并同意提交付费生成任务。</span>
@@ -46,23 +64,74 @@ function setupDialog() {
   let pending;
   let timer;
   let session = 0;
+  let images = [];
+
+  function updateInputs() {
+    const isImage = form.elements.kind.value === 'images';
+    panel.querySelector('[data-reference]').hidden = !isImage;
+    panel.querySelector('[data-video-settings]').hidden = isImage;
+    form.elements.duration.disabled = isImage;
+    const selector = form.elements.keyframe;
+    const lastValue = selector.value;
+    const approved = images.filter(job => job.asset_id && job.review === 'approved' &&
+      job.shot_id === form.elements.shot.value && job.version === project.versions.at(-1).number);
+    selector.replaceChildren(new Option('使用文字提示词', ''), ...approved.map(job =>
+      new Option(`已审核 · ${new Date(job.created_at).toLocaleString()}`, job.asset_id)));
+    if (approved.some(job => job.asset_id === lastValue)) selector.value = lastValue;
+    if (selector.value) form.elements.ratio.value = '9:16';
+    form.elements.ratio.disabled = Boolean(selector.value);
+  }
+
+  function contentUrl(current, job) {
+    return `/api/v1/workspaces/${current.workspace_id}/assets/${job.asset_id}/content`;
+  }
 
   function render(jobs, current) {
     const existing = new Map([...list.children].map(element => [element.dataset.id, element]));
     const rows = jobs.map(job => {
       const item = existing.get(job.id) ?? document.createElement('li');
-      if (item.dataset.status === job.status) return item;
+      const fingerprint = [job.status, job.review, current.versions.at(-1).number].join(':');
+      if (item.dataset.status === fingerprint) return item;
       item.dataset.id = job.id;
-      item.dataset.status = job.status;
+      item.dataset.status = fingerprint;
       item.className = 'rounded-xl border border-ink-primary/10 bg-white/60 p-3 text-sm';
       const version = current.versions.find(entry => entry.number === job.version);
       const index = version?.shots.findIndex(shot => shot.id === job.shot_id) ?? -1;
       const text = document.createElement('p');
-      text.textContent = `v1.${job.version} · ${index < 0 ? job.shot_id : `第 ${index + 1} 镜`} · ${labels[job.status]}`;
+      text.textContent = `v1.${job.version} · ${index < 0 ? job.shot_id : `第 ${index + 1} 镜`} · ${job.review ? "关键帧" : "视频"} · ${labels[job.status]}${job.asset_id && job.review ? ` · ${reviewLabels[job.review]}` : ""}`;
       item.replaceChildren(text);
-      if (job.video_url) {
+      if (job.review && job.asset_id) {
+        const image = document.createElement('img');
+        image.src = contentUrl(current, job);
+        image.alt = '生成的镜头关键帧';
+        image.loading = 'lazy';
+        image.className = 'my-2 max-h-56 w-full rounded-lg object-contain';
+        item.append(image);
+        if ((roles.has(current.role) || current.role === 'editor') && job.version === current.versions.at(-1).number) {
+          for (const [review, title] of [['approved', '通过审核'], ['rejected', '拒绝使用']]) {
+            const button = document.createElement('button');
+            button.className = 'account-option mr-2';
+            button.type = 'button';
+            button.textContent = title;
+            button.disabled = job.review === review;
+            button.addEventListener('click', async () => {
+              const token = session;
+              button.disabled = true;
+              try {
+                await api(`/projects/${current.id}/images/${job.id}/review`, { method: 'PUT', body: { review } });
+                await refresh(current, token);
+              } catch (error) {
+                if (token === session) status.textContent = error.message;
+                button.disabled = false;
+              }
+            });
+            item.append(button);
+          }
+        }
+      }
+      if (!job.review && (job.asset_id || job.video_url)) {
         const video = document.createElement('video');
-        video.src = job.video_url;
+        video.src = job.asset_id ? contentUrl(current, job) : job.video_url;
         video.controls = true;
         video.playsInline = true;
         video.preload = 'none';
@@ -83,8 +152,13 @@ function setupDialog() {
   async function refresh(current, token) {
     clearTimeout(timer);
     try {
-      const jobs = await api(`/projects/${current.id}/videos`);
+      const [videos, keyframes] = await Promise.all([
+        api(`/projects/${current.id}/videos`), api(`/projects/${current.id}/images`),
+      ]);
       if (token !== session || !panel.open) return;
+      images = keyframes;
+      updateInputs();
+      const jobs = [...videos, ...keyframes].sort((first, second) => second.created_at.localeCompare(first.created_at));
       render(jobs, current);
       if (jobs.some(job => ['queued', 'submitting', 'processing'].includes(job.status))) {
         timer = setTimeout(() => refresh(current, token), 5000);
@@ -102,6 +176,7 @@ function setupDialog() {
     session += 1;
     clearTimeout(timer);
   });
+  for (const name of ['kind', 'shot', 'keyframe']) form.elements[name].addEventListener('change', updateInputs);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (project !== state.cloudProject || !hasSavedStoryboard() || project.busy) {
@@ -110,14 +185,19 @@ function setupDialog() {
     }
     const token = session;
     const current = project;
-    const shotId = form.elements.shot.value;
-    if (!pending || pending.shot_id !== shotId) {
-      pending = { shot_id: shotId, request_key: crypto.randomUUID(), expected_revision: current.revision, confirmed: true };
-    }
+    const kind = form.elements.kind.value;
+    const fields = { shot_id: form.elements.shot.value, expected_revision: current.revision, confirmed: true };
+    if (kind === 'images') fields.source_asset_id = form.elements.reference.value || null;
+    else Object.assign(fields, {
+      keyframe_asset_id: form.elements.keyframe.value || null, duration_seconds: Number(form.elements.duration.value),
+      aspect_ratio: form.elements.ratio.value,
+    });
+    const signature = JSON.stringify([kind, fields]);
+    if (pending?.signature !== signature) pending = { signature, body: { ...fields, request_key: crypto.randomUUID() } };
     submit.disabled = true;
     status.textContent = '正在提交…';
     try {
-      await api(`/projects/${current.id}/videos`, { method: 'POST', body: pending });
+      await api(`/projects/${current.id}/${kind}`, { method: 'POST', body: pending.body });
       pending = null;
       if (token !== session) return;
       form.elements.confirmed.checked = false;
@@ -136,6 +216,7 @@ function setupDialog() {
       if (project !== current) pending = null;
       project = current;
       const token = ++session;
+      images = [];
       const allowed = roles.has(current.role);
       const saved = hasSavedStoryboard();
       form.hidden = !allowed || !saved;
@@ -146,8 +227,13 @@ function setupDialog() {
       if (shots.some(shot => shot.id === state.activeShotId)) form.elements.shot.value = state.activeShotId;
       form.elements.confirmed.checked = false;
       list.replaceChildren();
+      form.elements.reference.replaceChildren(new Option('不使用参考图', ''));
+      updateInputs();
       panel.showModal();
       refresh(current, token);
+      if (allowed) api(`/workspaces/${current.workspace_id}/assets?kind=product_image`).then(assets => {
+        if (token === session) form.elements.reference.append(...assets.map(asset => new Option(asset.name, asset.id)));
+      }).catch(error => { if (token === session) status.textContent = error.message; });
     },
   };
 }
