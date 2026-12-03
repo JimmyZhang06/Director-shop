@@ -187,17 +187,34 @@ export function initCloudProjects(renderAll, stopPlayback) {
   function updateControls() {
     const role = state.workspaces.find(item => item.id === workspace.value)?.role;
     create.disabled = !writableRoles.slice(0, 3).includes(role);
+    list.disabled = list.options.length < 2;
     open.disabled = !list.value;
     save.disabled = !writableRoles.includes(state.cloudProject?.role);
     planner.disabled = !writableRoles.slice(0, 3).includes(state.cloudProject?.role);
   }
 
   async function refreshList() {
-    list.replaceChildren(new Option('选择项目', ''));
+    const placeholder = new Option('请先选择工作空间', '');
+    placeholder.disabled = true;
+    placeholder.hidden = true;
+    list.replaceChildren(placeholder);
+    list.value = '';
     if (!workspace.value) return;
-    const items = await projects.list(workspace.value);
+    placeholder.text = '正在加载项目…';
+    let items;
+    try {
+      items = await projects.list(workspace.value);
+    } catch (error) {
+      placeholder.text = '项目加载失败';
+      throw error;
+    }
+    placeholder.text = items.length ? '请选择项目' : '暂无云端项目';
     list.append(...items.map(item => new Option(item.title, item.id)));
-    if (state.cloudProject?.workspace_id === workspace.value) list.value = state.cloudProject.id;
+    if (state.cloudProject?.workspace_id === workspace.value && items.some(item => item.id === state.cloudProject.id)) {
+      list.value = state.cloudProject.id;
+    } else {
+      list.value = '';
+    }
   }
 
   async function run(work) {
@@ -208,7 +225,7 @@ export function initCloudProjects(renderAll, stopPlayback) {
     } catch (error) {
       status.textContent = error.message;
     } finally {
-      workspace.disabled = list.disabled = false;
+      workspace.disabled = false;
       updateControls();
     }
   }

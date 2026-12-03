@@ -62,7 +62,7 @@ if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
   loadPreset('cafe');
   const syncTools = initPanels(renderAll, stopPlayback);
   initMobileTools();
-  initCustomSelects(workbench);
+  initCustomSelects(root);
   initAccount(root, workbench, {
     openCloud,
     openCatalog,

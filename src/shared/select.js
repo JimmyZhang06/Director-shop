@@ -67,9 +67,10 @@ export function initCustomSelects(root) {
       const item = document.createElement('div');
       item.id = 'director-select-option-' + index;
       item.dataset.option = index;
+      item.hidden = option.hidden;
       item.setAttribute('role', 'option');
       item.setAttribute('aria-selected', String(index === select.selectedIndex));
-      item.setAttribute('aria-disabled', String(option.disabled || option.parentElement.disabled === true));
+      item.setAttribute('aria-disabled', String(option.hidden || option.disabled || option.parentElement.disabled === true));
       item.textContent = option.label;
       return item;
     }));
