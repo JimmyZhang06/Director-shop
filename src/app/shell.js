@@ -5,14 +5,7 @@ import storyboard from '../features/storyboard/view.html?raw';
 import production from '../features/production/view.html?raw';
 import confirmation from '../features/production/confirmation.html?raw';
 import voice from '../features/voice/view.html?raw';
-
-export const skyBackground = `
-    <div class="sky-backdrop" aria-hidden="true">
-      <div class="sky-cycle-layer" data-sky-layer="morning"></div>
-      <div class="sky-cycle-layer" data-sky-layer="afternoon"></div>
-      <div class="sky-cycle-layer" data-sky-layer="evening"></div>
-    </div>
-    <div class="sky-grain" aria-hidden="true"></div>`;
+import { skyBackground } from './appearance.js';
 
 export function mountShell(root) {
   root.innerHTML = `

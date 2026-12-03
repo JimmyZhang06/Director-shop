@@ -5,6 +5,7 @@ import { getTotalDuration } from '../storyboard/model.js';
 import { applyDirectorInstruction } from '../storyboard/director.js';
 import { canLeaveCloudProject, sendCloudChat } from '../projects/cloud.js';
 import { openConfirmModal } from '../production/production.js';
+import { renderCreationFlow, sendCreationMessage } from '../creation/flow.js';
 
 let pendingMessage = null;
 
@@ -14,9 +15,16 @@ export function renderChat(renderAll) {
   const latestBoard = state.messages.findLastIndex(message => message.showCards);
   const brief = document.getElementById('chatProjectBrief');
   const cloudBrief = document.getElementById('chatCloudBrief');
+  document.getElementById('chatHero').hidden = Boolean(state.creationFlow);
+  if (state.creationFlow) {
+    brief.hidden = cloudBrief.hidden = true;
+    renderCreationFlow(stream, renderAll);
+    return;
+  }
+  renderCreationFlow(stream, renderAll);
   brief.hidden = Boolean(state.cloudProject);
   cloudBrief.hidden = !state.cloudProject;
-  if (state.cloudProject) cloudBrief.href = '/create/' + encodeURIComponent(state.cloudProject.id) + '?panel=brief';
+  if (state.cloudProject) cloudBrief.href = '/workbench?project=' + encodeURIComponent(state.cloudProject.id) + '&mode=cloud&panel=brief';
   for (const item of brief.querySelectorAll('[data-brief]')) item.textContent = state.brief[item.dataset.brief];
 
   stream.innerHTML = state.messages.map((m, index) => {
@@ -124,7 +132,11 @@ export function initChat(renderAll) {
   async function sendChat() {
     const input = document.getElementById('chatInput');
     const text = input.value.trim();
-    if (!text || state.cloudProject?.busy) return;
+    if (!text || input.disabled || state.cloudProject?.busy) return;
+    if (state.creationFlow || (!state.cloudProject && location.pathname === '/')) {
+      await sendCreationMessage(text, renderAll);
+      return;
+    }
     if (state.cloudProject) {
       input.disabled = true;
       const send = document.getElementById('btnSendChat');

@@ -1,4 +1,4 @@
-import { skyBackground } from '../../app/shell.js';
+import { brandLink, skyBackground } from '../../app/appearance.js';
 import { state } from '../../app/state.js';
 import { auth } from '../../services/auth-api.js';
 
@@ -20,11 +20,7 @@ export function initAccount(root, workbench, { canLeaveCloudProject, openCatalog
   page.innerHTML = `
     ${skyBackground}
     <header class="account-page-header relative z-10 mx-auto flex max-w-5xl items-center justify-between gap-3">
-      <a href="/" class="flex min-h-11 items-center gap-2.5 text-ink-primary">
-        <img src="/director-atelier-icon.png" alt="" width="32" height="32" class="rounded-lg">
-        <span class="font-serif text-sm tracking-[.18em]">DIRECTOR</span>
-        <span class="hidden text-sm text-ink-secondary sm:inline">小店导演</span>
-      </a>
+      ${brandLink}
       <a href="/" class="floating-pill inline-flex min-h-11 shrink-0 items-center px-4 text-sm text-ink-primary">返回工作台</a>
     </header>
     <main class="account-page-content relative z-10 mx-auto w-full">

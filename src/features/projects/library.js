@@ -1,6 +1,7 @@
 import { auth } from '../../services/auth-api.js';
 import { creation, projects } from '../../services/project-api.js';
 import { initCustomSelects } from '../../shared/select.js';
+import { brandLink, skyBackground } from '../../app/appearance.js';
 import './library.css';
 
 const creators = new Set(['workspace_owner', 'workspace_admin', 'creator']);
@@ -9,15 +10,14 @@ export function mountProjectLibrary(root) {
   document.title = '我的项目 · 小店导演';
   root.innerHTML = `
     <div class="projects-page">
-      <header class="projects-header">
-        <div class="projects-wrap">
-          <a class="projects-brand" href="/">小店导演</a>
-          <a class="projects-account" href="/account">我的账号</a>
-        </div>
+      ${skyBackground}
+      <header class="projects-wrap projects-header">
+        ${brandLink}
+        <a class="floating-pill inline-flex min-h-11 items-center px-4 text-sm text-ink-primary" href="/account">我的账号</a>
       </header>
       <main class="projects-wrap">
         <header class="projects-heading">
-          <h1>我的项目</h1>
+          <h1 class="font-serif">我的项目</h1>
           <p>新建一个短片项目，或打开已有项目继续创作。</p>
           <label class="projects-space" hidden>
             <span>工作空间</span>
@@ -25,22 +25,22 @@ export function mountProjectLibrary(root) {
           </label>
         </header>
         <div class="projects-layout">
-          <section class="projects-card projects-new" aria-labelledby="projects-create-title">
+          <section class="projects-card projects-new milk-card" aria-labelledby="projects-create-title">
             <div class="projects-new-body">
-              <h2 id="projects-create-title">开始一个新项目</h2>
+              <h2 id="projects-create-title" class="font-serif">开始一个新项目</h2>
               <p>起个名字，进入创作页后再告诉导演你想拍什么。</p>
               <form class="projects-form">
-                <label>项目名称 <input class="projects-input" name="title" maxlength="120" placeholder="例如：周末新品短片" required disabled></label>
-                <button class="projects-button projects-primary" type="submit" disabled>新建项目</button>
+                <label class="account-field">项目名称 <input name="title" maxlength="120" placeholder="例如：周末新品短片" required disabled></label>
+                <button class="voice-orb account-submit w-fit" type="submit" disabled>新建项目</button>
                 <p class="projects-feedback" role="status"></p>
               </form>
             </div>
           </section>
-          <section class="projects-card projects-list-card" aria-labelledby="projects-list-title">
-            <h2 id="projects-list-title">继续创作</h2>
+          <section class="projects-card projects-list-card milk-card" aria-labelledby="projects-list-title">
+            <h2 id="projects-list-title" class="font-serif">继续创作</h2>
             <p class="projects-list-status" role="status"></p>
             <ul class="projects-list"></ul>
-            <button type="button" class="projects-button projects-retry" hidden>重试</button>
+            <button type="button" class="floating-pill projects-retry px-4 py-2 text-sm" hidden>重试</button>
           </section>
         </div>
       </main>
@@ -87,7 +87,7 @@ export function mountProjectLibrary(root) {
         const anchor = document.createElement('a');
         const name = document.createElement('strong');
         const action = document.createElement('span');
-        anchor.href = '/create/' + encodeURIComponent(project.id);
+        anchor.href = '/workbench?project=' + encodeURIComponent(project.id);
         name.textContent = project.title;
         action.textContent = '打开项目';
         anchor.append(name, action);
@@ -149,7 +149,7 @@ export function mountProjectLibrary(root) {
     updateForm();
     try {
       const project = await creation.start(selectedWorkspace, {title: name, request_key: attempt.key});
-      location.assign('/create/' + encodeURIComponent(project.id));
+      location.assign('/workbench?project=' + encodeURIComponent(project.id));
     } catch (error) {
       if (error.status === 401) {
         location.replace('/login?next=%2Fprojects');

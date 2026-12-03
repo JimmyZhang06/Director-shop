@@ -69,7 +69,7 @@ export function hasSavedStoryboard() {
 export async function openSavedProject(id, stage) {
   const detail = await projects.get(id);
   if (!detail.versions.length) {
-    location.assign(`/create/${detail.id}`);
+    location.replace('/workbench?project=' + encodeURIComponent(detail.id) + '&mode=cloud');
     return;
   }
   applyProject(detail, { reset: true });

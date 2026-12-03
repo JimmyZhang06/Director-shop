@@ -16,8 +16,18 @@ import { initMobileKeyboard } from './app/mobile-keyboard.js';
 import { initCatalog } from './features/catalog/catalog.js';
 import { initAccount } from './features/auth/account.js';
 import { canLeaveCloudProject, initCloudStoryboardTools, openSavedProject, refreshCloudStoryboardTools } from './features/projects/cloud.js';
+import { openCreationFlow, sendCreationMessage } from './features/creation/flow.js';
+import { creation } from './services/project-api.js';
+import { homepageIdeaKey } from './shared/conversation.js';
 
 const root = document.getElementById('app');
+const oldCreationRoute = /^\/create(?:\/([a-f0-9-]{36}))?\/?$/i.exec(location.pathname);
+if (oldCreationRoute) {
+  const params = new URLSearchParams(location.search);
+  if (oldCreationRoute[1]) params.set('project', oldCreationRoute[1]);
+  params.set('mode', 'cloud');
+  history.replaceState(null, '', '/workbench?' + params);
+}
 
 if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
   const { mountAdmin } = await import('./features/admin/admin.js');
@@ -25,9 +35,6 @@ if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
 } else if (/^\/projects\/?$/.test(window.location.pathname)) {
   const { mountProjectLibrary } = await import('./features/projects/library.js');
   mountProjectLibrary(root);
-} else if (window.location.pathname === '/' || /^\/(?:create(?:\/|$)|example\/?$)/.test(window.location.pathname)) {
-  const { mountCreation } = await import('./features/creation/creation.js');
-  mountCreation(root);
 } else {
   const workbench = document.createElement('div');
   mountShell(workbench);
@@ -39,10 +46,27 @@ if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
   const d = new Date();
   document.getElementById('heroDateText').textContent = d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', weekday: 'short' });
 
-  document.getElementById('btnBrandHome').addEventListener('click', () => { state.stage = 'chat'; stopPlayback(); leaveToolPage(renderAll); });
+  document.getElementById('btnBrandHome').addEventListener('click', () => {
+    if (state.creationFlow || state.cloudProject) {
+      if (!state.creationFlow?.busy && canLeaveCloudProject()) location.assign('/');
+      return;
+    }
+    state.stage = 'chat';
+    stopPlayback();
+    leaveToolPage(renderAll);
+  });
 
   document.querySelectorAll('.stage-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (state.creationFlow && btn.dataset.stage !== 'chat') {
+        const project = state.creationFlow.project;
+        if (!project?.storyboard || state.creationFlow.example) {
+          showToast('先在对话里生成并确认分镜。');
+          return;
+        }
+        location.assign('/workbench?project=' + encodeURIComponent(project.id) + '&stage=' + btn.dataset.stage);
+        return;
+      }
       state.stage = btn.dataset.stage;
       if (state.stage !== 'production') stopPlayback();
       leaveToolPage(renderAll);
@@ -80,10 +104,49 @@ if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
       syncTools();
     },
   });
-  if (window.location.pathname === '/workbench') {
+  if (/^\/example\/?$/.test(location.pathname)) {
+    openCreationFlow({example: true});
+    renderAll();
+  } else if (location.pathname === '/workbench') {
     const params = new URLSearchParams(window.location.search);
-    if (params.has('project')) {
-      openSavedProject(params.get('project'), params.get('stage')).then(renderAll).catch(error => showToast(error.message));
+    const project = params.get('project');
+    const stage = params.get('stage');
+    const wantsCloud = params.get('mode') === 'cloud';
+    if (project) {
+      openCreationFlow();
+      state.creationFlow.busy = '正在打开项目…';
+      renderAll();
+      (async () => {
+        try {
+          if (stage === 'editor' || stage === 'production') {
+            await openSavedProject(project, stage);
+          } else {
+            const detail = await creation.get(project);
+            if (wantsCloud || !detail.storyboard || detail.idea || detail.records.length) {
+              openCreationFlow({project: detail, showBrief: params.get('panel') === 'brief'});
+            } else await openSavedProject(project, 'chat');
+          }
+          renderAll();
+        } catch (error) {
+          if (error.status === 401) location.replace('/login?next=' + encodeURIComponent('/create/' + project));
+          else {
+            if (state.creationFlow) {
+              state.creationFlow.busy = '';
+              state.creationFlow.error = error.message;
+            } else showToast(error.message);
+            renderAll();
+          }
+        }
+      })();
+    } else if (wantsCloud) {
+      openCreationFlow();
+      renderAll();
+      const queued = sessionStorage.getItem(homepageIdeaKey);
+      if (queued) {
+        sessionStorage.removeItem(homepageIdeaKey);
+        document.getElementById('chatInput').value = queued;
+        void sendCreationMessage(queued, renderAll);
+      }
     }
   }
 }

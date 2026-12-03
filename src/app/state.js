@@ -3,6 +3,7 @@ import { PRESETS } from '../data/presets.js';
 export const state = {
   user: null,
   cloudProject: null,
+  creationFlow: null,
   workspaces: [],
   skyIndex: 0,
   stage: 'chat', // chat | editor | production
@@ -42,6 +43,7 @@ export const state = {
 
 export function loadPreset(key) {
   state.cloudProject = null;
+  state.creationFlow = null;
   const p = PRESETS[key] || PRESETS.cafe;
   state.presetKey = p.key;
   state.shopName = p.shopName;

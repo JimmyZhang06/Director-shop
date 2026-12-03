@@ -1,6 +1,8 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 
+export const homepageIdeaKey = 'director-homepage-idea';
+
 const markdownOptions = {breaks: true};
 const safeMarkup = {
   ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'a', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code',
