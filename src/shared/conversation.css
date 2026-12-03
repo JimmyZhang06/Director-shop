@@ -1,3 +1,6 @@
+.director-reply { min-width: 0; padding: 4px 6px; overflow-wrap: anywhere; }
+.director-byline { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; font-size: .8rem; font-weight: 650; }
+.director-byline::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #a5633e; }
 .director-markdown { min-width: 0; line-height: 1.72; overflow-wrap: anywhere; }
 .director-markdown > * + * { margin-top: .65em; }
 .director-markdown :is(h1, h2, h3, h4, h5, h6) { font-weight: 700; line-height: 1.4; }
@@ -23,11 +26,8 @@
   max-width: 100%;
   align-items: center;
   gap: 12px;
-  padding: 8px 15px 8px 9px;
-  border: 1px solid #d7e0da;
-  border-radius: 99px;
-  background: #fbfdfa;
-  color: #3c514a;
+  padding: 4px 6px;
+  color: #354e63;
   font-size: .94rem;
   font-weight: 600;
 }

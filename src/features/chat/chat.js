@@ -54,42 +54,34 @@ export function renderChat(renderAll) {
       `).join('');
 
       cardsHtml = `
-        <div class="mt-4 space-y-4">
-          <!-- Storyboard & Script Inline Card -->
-          <div class="milk-card rounded-[26px] p-5 sm:p-6">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-ink-primary/8">
-              <div>
-                <div class="text-sm font-mono text-ink-muted">${escapeHtml(state.storyboardVersion)} · 共 ${state.shots.length} 镜 · ${totalDur} 秒</div>
-                <h2 class="font-serif text-xl text-ink-primary font-normal mt-0.5">${escapeHtml(state.projectTitle)}</h2>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <button id="btnChatGoEditor" class="px-4 py-2 rounded-full bg-white/85 hover:bg-white border border-ink-primary/10 text-sm text-ink-primary transition-colors">
-                  去微调分镜和脚本
-                </button>
-                <button id="btnChatGoProduce" class="px-4 py-2 rounded-full voice-orb text-white text-sm font-medium">
-                  满意，生成视频
-                </button>
-              </div>
+        <section class="chat-reply-storyboard mt-5 border-t border-ink-primary/10 pt-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-ink-primary/8">
+            <div>
+              <div class="text-sm font-mono text-ink-muted">${escapeHtml(state.storyboardVersion)} · 共 ${state.shots.length} 镜 · ${totalDur} 秒</div>
+              <h2 class="font-serif text-xl text-ink-primary font-normal mt-0.5">${escapeHtml(state.projectTitle)}</h2>
             </div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5">
-              ${shotCards}
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btnChatGoEditor" class="px-4 py-2 rounded-full bg-white/85 hover:bg-white border border-ink-primary/10 text-sm text-ink-primary transition-colors">
+                去微调分镜和脚本
+              </button>
+              <button id="btnChatGoProduce" class="px-4 py-2 rounded-full voice-orb text-white text-sm font-medium">
+                满意，生成视频
+              </button>
             </div>
           </div>
-        </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5">
+            ${shotCards}
+          </div>
+        </section>
       `;
     }
 
     return `
-      <div class="animate-fade">
-        <div class="milk-card-soft rounded-[24px] p-5 sm:p-6">
-          <div class="flex items-center gap-2 mb-2">
-            <span class="w-1.5 h-1.5 rounded-full bg-warm-accent"></span>
-            <span class="text-xs font-medium text-ink-primary">小店导演</span>
-          </div>
-          <div class="director-markdown text-base text-ink-primary/90">${markdownHtml(m.text)}</div>
-        </div>
+      <article class="director-reply animate-fade">
+        <p class="director-byline">小店导演</p>
+        <div class="director-markdown text-base text-ink-primary/90">${markdownHtml(m.text)}</div>
         ${cardsHtml}
-      </div>
+      </article>
     `;
   }).join('');
 

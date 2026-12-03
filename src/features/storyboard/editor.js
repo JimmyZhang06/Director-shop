@@ -209,10 +209,10 @@ function renderCopilot() {
       <div class="max-w-lg milk-pill rounded-[22px] rounded-tr-md px-5 py-3.5 text-sm text-ink-primary leading-relaxed whitespace-pre-line break-words">${escapeHtml(message.text)}</div>
     </div>
   ` : `
-    <div class="milk-card rounded-[24px] p-5 text-sm text-ink-primary leading-relaxed">
-      <div class="mb-2 flex items-center gap-2 font-medium"><span class="w-1.5 h-1.5 rounded-full bg-warm-accent"></span>小店导演</div>
+    <article class="director-reply text-sm text-ink-primary leading-relaxed">
+      <p class="director-byline">小店导演</p>
       <p class="whitespace-pre-line break-words">${escapeHtml(message.text)}</p>
-    </div>
+    </article>
   `).join('');
   el.scrollTop = el.scrollHeight;
 }

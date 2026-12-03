@@ -83,6 +83,13 @@ async function check(browser, width) {
     await page.goto(origin + '/workbench?project=' + projectId);
     await button('当前剧本').click();
     await page.getByText('先拍花束全景', {exact: true}).waitFor();
+    for (const selector of ['.studio-artifact', '#inline-creation-detail', '#inline-creation-detail .studio-segment']) {
+      const surface = await page.locator(selector).first().evaluate(element => {
+        const { backgroundColor, boxShadow } = getComputedStyle(element);
+        return {backgroundColor, boxShadow};
+      });
+      assert.deepEqual(surface, {backgroundColor: 'rgba(0, 0, 0, 0)', boxShadow: 'none'});
+    }
     await button('查看逐镜提示词').click();
     await button('跳到第 2 镜').click();
     await page.getByText('侧光下的绣球花瓣', {exact: true}).waitFor();

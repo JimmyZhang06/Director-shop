@@ -449,7 +449,7 @@ export function renderCreationFlow(stream, renderAll) {
       if (!item.result) {
         const message = item.status === 'expired' ? kinds[item.kind] + '生成已超时，可以重试。' :
           kinds[item.kind] + '生成失败，可以重试。';
-        const failure = node('div', '', 'milk-card studio-question');
+        const failure = node('div', '', 'director-reply studio-question');
         failure.append(node('p', message, 'studio-status'));
         if (item === history.at(-1) && idle && canGenerate) {
           const retry = node('div', '', 'studio-actions');
@@ -467,7 +467,7 @@ export function renderCreationFlow(stream, renderAll) {
         continue;
       }
       if (item.result.question) {
-        const question = node('div', '', 'milk-card studio-question');
+        const question = node('div', '', 'director-reply studio-question');
         question.append(markdown(item.result.question));
         if (item === latest(flow, 'script') && idle && canGenerate) {
           for (const option of item.result.options) question.append(button(option, () => void generate(flow, 'script', option, renderAll)));
@@ -513,7 +513,7 @@ export function renderCreationFlow(stream, renderAll) {
         renderAll();
       }, draft: savedDraft?.payload, draftChanged,
       save: payload => void revise(flow, item, payload, renderAll), confirm: confirmItem, canConfirm: allowed, copy};
-      const detail = node('div', '', 'milk-card studio-inline-detail');
+      const detail = node('div', '', 'director-reply studio-inline-detail');
       detail.id = 'inline-creation-detail';
       const sourceScript = project.records.find(saved => saved.id === item.source_script_id);
       if (sourceScript?.result?.version) detail.append(node('p', '来自剧本 v' + sourceScript.result.version, 'studio-subtle'));
@@ -555,7 +555,7 @@ export function renderCreationFlow(stream, renderAll) {
       stream.append(detail);
     }
     if (project.confirmed_script_id) {
-      const next = node('section', '', 'milk-card studio-question');
+      const next = node('section', '', 'director-reply studio-question');
       next.append(node('h2', '剧本已确认，接下来想做什么？', 'font-serif text-lg'));
       const choices = node('div', '', 'studio-actions');
       for (const [label, kind] of [['先看分镜', 'storyboard'], ['直接文字创作', 'text']]) {
@@ -594,7 +594,7 @@ export function renderCreationFlow(stream, renderAll) {
     const waiting = checking || flow.statusUnavailable ? '还在确认这次生成的状态，请稍等…' : '导演正在生成' + kinds[active?.kind] + '…';
     stream.append(thinkingIndicator(flow.busy || waiting));
   } else if (generation?.uncertain) {
-    const status = node('div', '', 'milk-card studio-question');
+    const status = node('div', '', 'director-reply studio-question');
     const text = node('p', '暂时无法确认结果。可以重新查询，或用同一个请求重试。');
     text.setAttribute('role', 'status');
     const options = node('div', '', 'studio-actions');

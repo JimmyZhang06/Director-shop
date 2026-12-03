@@ -108,7 +108,7 @@ export function cardTitle(record, approved, sample) {
 
 export function artifactCard(record, {open, confirm, canConfirm, approved, sample, changes}) {
   const result = record.result;
-  const card = node('article', '', 'studio-artifact');
+  const card = node('article', '', 'director-reply studio-artifact');
   const top = node('div', '', 'studio-artifact-top');
   top.append(node('h3', cardTitle(record, approved, sample)));
   if (result.mock && !sample) top.append(node('span', 'Mock', 'studio-chip'));
