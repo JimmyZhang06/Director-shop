@@ -33,7 +33,6 @@ export function mountProjectHistory(root) {
           </form>
         </details>
         <p class="projects-list-status" role="status"></p>
-        <a class="account-option projects-login" href="${historyLogin}" hidden>登录查看历史记录</a>
         <ul class="projects-list"></ul>
         <button type="button" class="floating-pill projects-retry px-4 py-2 text-sm" hidden>重试</button>
       </main>
@@ -47,7 +46,6 @@ export function mountProjectHistory(root) {
   const list = root.querySelector('.projects-list');
   const listStatus = root.querySelector('.projects-list-status');
   const retry = root.querySelector('.projects-retry');
-  const login = root.querySelector('.projects-login');
   const newProject = root.querySelector('.projects-new');
   const dateFormat = new Intl.DateTimeFormat('zh-CN', {dateStyle: 'medium'});
   let workspaces = [];
@@ -156,8 +154,7 @@ export function mountProjectHistory(root) {
       await loadProjects();
     } catch (error) {
       if (error.status === 401) {
-        login.hidden = false;
-        listStatus.textContent = '';
+        location.replace(historyLogin);
       } else {
         listStatus.textContent = error.message;
         retry.hidden = false;

@@ -22,6 +22,7 @@ async function check(browser, width) {
   let shop = {shop_name: '初始店名'};
   let products = [{id: 'p1', name: '手冲咖啡', status: 'active', asset_ids: []}];
   let list = [existing];
+  let workspaceUnavailable = false;
   try {
     await page.route(origin + '/**', async route => {
       const request = route.request();
@@ -41,7 +42,9 @@ async function check(browser, width) {
         if (request.method() === 'PUT') identity = {...identity, ...request.postDataJSON()};
         return send(identity);
       }
-      if (pathname.endsWith('/workspaces')) return send([workspace, viewer]);
+      if (pathname.endsWith('/workspaces')) return workspaceUnavailable
+        ? send({error: {message: '暂时无法读取工作空间'}}, 503)
+        : send([workspace, viewer]);
       if (pathname.endsWith('/usage')) {
         const isViewer = pathname.includes(viewer.id);
         return send({resets_at: '2026-12-04T00:00:00Z', items: [{capability: 'llm.chat',
@@ -75,18 +78,27 @@ async function check(browser, width) {
     const historyEntry = page.getByRole('link', {name: '历史记录', exact: true});
     assert.equal(await page.getByRole('heading', {name: '历史记录', exact: true}).count(), 0);
     await historyEntry.press('Enter');
-    await page.waitForURL(origin + '/history');
-    await history.getByRole('heading', {name: '历史记录', level: 1}).waitFor();
-    assert.equal(await page.getByRole('textbox', {name: '导演聊天输入'}).count(), 0);
-    await page.getByRole('link', {name: '返回首页', exact: true}).click();
-    await page.waitForURL(origin + '/');
-    await page.goto(origin + '/projects');
-    await page.waitForURL(origin + '/history');
-    await history.getByRole('link', {name: '登录查看历史记录'}).click();
+    await page.waitForURL(origin + '/login?next=%2Fhistory');
+    await page.getByText('登录后继续查看历史记录。', {exact: true}).waitFor();
     await page.getByRole('textbox', {name: '邮箱'}).fill(user.email);
     await page.locator('input[name=password]').fill('Test-password-12345');
     await page.getByRole('button', {name: '登录', exact: true}).click();
     await page.waitForURL(origin + '/history');
+    await history.getByRole('heading', {name: '历史记录', level: 1}).waitFor();
+    assert.equal(await page.getByRole('textbox', {name: '导演聊天输入'}).count(), 0);
+    await history.getByRole('link', {name: /早餐短片/}).waitFor();
+    workspaceUnavailable = true;
+    await page.reload();
+    await history.getByText('暂时无法读取工作空间', {exact: true}).waitFor();
+    assert.equal(page.url(), origin + '/history');
+    workspaceUnavailable = false;
+    await history.getByRole('button', {name: '重试'}).click();
+    await history.getByRole('link', {name: /早餐短片/}).waitFor();
+    await page.getByRole('link', {name: '返回首页', exact: true}).click();
+    await page.waitForURL(origin + '/');
+    await page.goto(origin + '/projects');
+    await page.waitForURL(origin + '/history');
+    await history.getByRole('link', {name: /早餐短片/}).waitFor();
     await page.goto(origin + '/#history');
     await page.waitForURL(origin + '/history');
     await history.getByRole('link', {name: /早餐短片/}).click();

@@ -30,6 +30,7 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
     <main class="account-page-content relative z-10 mx-auto w-full">
       <section data-login-panel class="milk-card rounded-[28px] p-6 sm:p-9" hidden>
         <h1 class="font-serif text-3xl font-normal" tabindex="-1"></h1>
+        <p data-login-context class="mt-2 text-ink-secondary" hidden>登录后继续查看历史记录。</p>
         <form class="mt-6 grid gap-4">
           <label class="account-field">邮箱
             <input name="email" type="email" autocomplete="email" placeholder="name@example.com" required>
@@ -101,6 +102,7 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
   const nextPath = new URLSearchParams(location.search).get('next');
   const resumePath = ['/', '/history', '/#history', '/#/tools/memory', '/example', '/create', '/projects'].includes(nextPath) ||
     /^\/create\/[a-f0-9-]{36}$/i.test(nextPath ?? '') ? nextPath : null;
+  const resumingHistory = ['/history', '/#history', '/projects'].includes(resumePath);
   let mode = 'login';
   let workspaceMessage = '';
   let usageRequest = 0;
@@ -115,6 +117,7 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
     const config = views[view];
     const heading = loginPanel.querySelector('h1');
     heading.textContent = config.title;
+    find('[data-login-context]').hidden = view !== 'login' || !resumingHistory;
     document.title = `DIRECTOR · ${config.title}`;
     loginPanel.hidden = false;
     profile.hidden = true;

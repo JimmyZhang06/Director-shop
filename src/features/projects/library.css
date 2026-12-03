@@ -37,4 +37,4 @@
 .projects-item-summary strong { overflow-wrap: anywhere; font-weight: 600; }
 .projects-list :is(time, a span) { color: #435065; font-size: 13px; }
 .projects-list a span { flex-shrink: 0; }
-.projects-retry, .projects-login { margin-top: 10px; }
+.projects-retry { margin-top: 10px; }
