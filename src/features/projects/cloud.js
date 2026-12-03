@@ -134,9 +134,13 @@ export function initCloudProjects(renderAll, stopPlayback) {
     </header>
 
     <div class="mt-5 grid gap-4">
-      <label class="grid min-w-0 gap-1.5 text-sm text-ink-secondary"><span>工作空间</span>
-        <select data-workspace aria-label="工作空间" class="tool-input min-w-0 bg-white/85 text-base text-ink-primary sm:text-sm"></select>
-      </label>
+      <div class="grid min-w-0 gap-1.5 text-sm text-ink-secondary">
+        <span>工作空间</span>
+        <p data-workspace-name class="break-words rounded-xl border border-ink-primary/10 bg-white/55 px-3 py-2.5 text-base text-ink-primary"></p>
+        <div data-workspace-picker hidden>
+          <select data-workspace aria-label="工作空间" class="tool-input min-w-0 bg-white/85 text-base text-ink-primary sm:text-sm"></select>
+        </div>
+      </div>
 
       <section class="cloud-project-section grid gap-2.5" aria-label="打开已有项目">
         <label class="grid min-w-0 gap-1.5 text-sm text-ink-secondary"><span>已有项目</span>
@@ -159,6 +163,8 @@ export function initCloudProjects(renderAll, stopPlayback) {
     <p data-status role="status" class="account-status"></p>`;
   document.getElementById('app').append(dialog);
   const workspace = dialog.querySelector('[data-workspace]');
+  const workspaceName = dialog.querySelector('[data-workspace-name]');
+  const workspacePicker = dialog.querySelector('[data-workspace-picker]');
   const list = dialog.querySelector('[data-project]');
   const title = dialog.querySelector('[data-title]');
   const status = dialog.querySelector('[data-status]');
@@ -194,7 +200,7 @@ export function initCloudProjects(renderAll, stopPlayback) {
   }
 
   async function refreshList() {
-    const placeholder = new Option('请先选择工作空间', '');
+    const placeholder = new Option('暂无可用工作空间', '');
     placeholder.disabled = true;
     placeholder.hidden = true;
     list.replaceChildren(placeholder);
@@ -265,8 +271,13 @@ export function initCloudProjects(renderAll, stopPlayback) {
   }));
 
   return () => {
+    const currentWorkspace = state.workspaces.find(item => item.id === state.cloudProject?.workspace_id) ?? state.workspaces[0];
+    const canSwitch = state.workspaces.length > 1;
     workspace.replaceChildren(...state.workspaces.map(item => new Option(item.name, item.id)));
-    if (state.cloudProject) workspace.value = state.cloudProject.workspace_id;
+    workspace.value = currentWorkspace?.id ?? '';
+    workspacePicker.hidden = !canSwitch;
+    workspaceName.hidden = canSwitch;
+    workspaceName.textContent = currentWorkspace?.name ?? '暂无工作空间';
     title.value = state.projectTitle;
     dialog.showModal();
     run(refreshList);
