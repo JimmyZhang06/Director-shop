@@ -124,6 +124,12 @@ class Project(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
+class ProjectHistoryRemoval(Base):
+    __tablename__ = "project_history_removals"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+
+
 class StoryboardVersion(Base):
     __tablename__ = "storyboard_versions"
     project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"), primary_key=True)

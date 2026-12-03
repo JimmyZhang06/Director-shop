@@ -76,6 +76,20 @@ def main():
     assert check(owner.get(named_flow)) == named
     assert named["updated_at"]
     assert check(owner.get(workspace_path + "/projects"))[0]["id"] == named["id"]
+    history_path = workspace_path + "/projects?history=true"
+    removal_path = f"/api/v1/projects/{named['id']}/history"
+    assert named["id"] in {item["id"] for item in check(reader.get(history_path))}
+    check(outsider.delete(removal_path), 404)
+    check(outsider.put(removal_path), 404)
+    assert reader.delete(removal_path).status_code == 204
+    assert reader.delete(removal_path).status_code == 204
+    assert named["id"] not in {item["id"] for item in check(reader.get(history_path))}
+    assert named["id"] in {item["id"] for item in check(owner.get(history_path))}
+    assert named["id"] in {item["id"] for item in check(reader.get(workspace_path + "/projects"))}
+    assert check(reader.get(named_flow))["id"] == named["id"]
+    assert reader.put(removal_path).status_code == 204
+    assert reader.put(removal_path).status_code == 204
+    assert named["id"] in {item["id"] for item in check(reader.get(history_path))}
     with Session(engine) as db, db.begin():
         db.add_all([
             Project(workspace_id=workspace_id, title="旧项目", preset="cafe", revision=1, updated_at=None),

@@ -3,10 +3,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
 
 from .agent.orchestrator import run_chat
-from .models import Project
+from .models import Project, ProjectHistoryRemoval
 from .project_store import (
     CREATORS, EDITORS, append_version, latest_version, project_access,
     project_detail, project_info, require_revision,
@@ -35,10 +36,15 @@ class TurnInput(BaseModel):
 
 
 @router.get("/workspaces/{workspace_id}/projects")
-def list_projects(workspace_id: UUID, user: CurrentUser, db: Db):
+def list_projects(workspace_id: UUID, user: CurrentUser, db: Db, history: bool = False):
     membership(db, workspace_id, user.id)
-    projects = db.scalars(select(Project).where(Project.workspace_id == workspace_id)
-                          .order_by(Project.updated_at.desc().nulls_last(), Project.title, Project.id))
+    query = select(Project).where(Project.workspace_id == workspace_id)
+    if history:
+        removed = select(ProjectHistoryRemoval.project_id).where(
+            ProjectHistoryRemoval.user_id == user.id, ProjectHistoryRemoval.project_id == Project.id,
+        ).exists()
+        query = query.where(~removed)
+    projects = db.scalars(query.order_by(Project.updated_at.desc().nulls_last(), Project.title, Project.id))
     return [project_info(project) for project in projects]
 
 
@@ -61,6 +67,22 @@ def create_project(workspace_id: UUID, data: ProjectInput, user: CurrentUser, db
 def get_project(project_id: UUID, user: CurrentUser, db: Db):
     project, role = project_access(db, project_id, user.id)
     return project_detail(db, project, role)
+
+
+@router.delete("/projects/{project_id}/history", status_code=204)
+def remove_project_history(project_id: UUID, user: CurrentUser, db: Db):
+    project_access(db, project_id, user.id)
+    db.execute(insert(ProjectHistoryRemoval).values(user_id=user.id, project_id=project_id).on_conflict_do_nothing())
+    db.commit()
+
+
+@router.put("/projects/{project_id}/history", status_code=204)
+def restore_project_history(project_id: UUID, user: CurrentUser, db: Db):
+    project_access(db, project_id, user.id)
+    db.execute(delete(ProjectHistoryRemoval).where(
+        ProjectHistoryRemoval.user_id == user.id, ProjectHistoryRemoval.project_id == project_id,
+    ))
+    db.commit()
 
 
 @router.put("/projects/{project_id}/storyboard")

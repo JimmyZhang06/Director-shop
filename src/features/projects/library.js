@@ -32,10 +32,23 @@ export function mountProjectHistory(root) {
             <p class="projects-feedback" role="status"></p>
           </form>
         </details>
+        <div class="projects-history-notice" data-history-notice hidden>
+          <p role="status"></p>
+          <button type="button" class="account-link" data-history-undo>撤销删除</button>
+        </div>
         <p class="projects-list-status" role="status"></p>
         <ul class="projects-list"></ul>
         <button type="button" class="floating-pill projects-retry px-4 py-2 text-sm" hidden>重试</button>
       </main>
+      <dialog class="account-dialog milk-card" aria-labelledby="history-delete-title" aria-describedby="history-delete-description">
+        <h2 id="history-delete-title" class="font-serif text-xl">删除这条记录？</h2>
+        <p id="history-delete-description" class="mt-3 text-sm text-ink-secondary"></p>
+        <p data-history-delete-error role="alert" class="projects-feedback"></p>
+        <div class="projects-confirm-actions">
+          <button type="button" class="account-option" data-history-cancel autofocus>取消</button>
+          <button type="button" class="account-option projects-remove" data-history-confirm>删除记录</button>
+        </div>
+      </dialog>
     </div>`;
   const workspacesLabel = root.querySelector('.projects-space');
   const workspace = workspacesLabel.querySelector('select');
@@ -47,11 +60,21 @@ export function mountProjectHistory(root) {
   const listStatus = root.querySelector('.projects-list-status');
   const retry = root.querySelector('.projects-retry');
   const newProject = root.querySelector('.projects-new');
+  const notice = root.querySelector('[data-history-notice]');
+  const noticeStatus = notice.querySelector('[role="status"]');
+  const undo = notice.querySelector('[data-history-undo]');
+  const confirmDialog = root.querySelector('dialog');
+  const confirmDescription = root.querySelector('#history-delete-description');
+  const confirmError = root.querySelector('[data-history-delete-error]');
+  const cancelRemove = root.querySelector('[data-history-cancel]');
+  const confirmRemove = root.querySelector('[data-history-confirm]');
   const dateFormat = new Intl.DateTimeFormat('zh-CN', {dateStyle: 'medium'});
   let workspaces = [];
   let listRequest = 0;
   let creating = false;
   let attempt;
+  let selectedRemoval;
+  let lastRemoved;
   const canCreate = () => creators.has(workspaces.find(item => item.id === workspace.value)?.role);
 
   function updateForm() {
@@ -72,7 +95,7 @@ export function mountProjectHistory(root) {
     }
     listStatus.textContent = '正在加载项目…';
     try {
-      const items = await projects.list(workspace.value);
+      const items = await projects.list(workspace.value, {history: true});
       if (request !== listRequest) return;
       listStatus.textContent = items.length ? '' : canCreate() ? '这里还没有项目。你可以先新建一个。' : '这个工作空间还没有项目。';
       for (const project of items) {
@@ -94,7 +117,18 @@ export function mountProjectHistory(root) {
           summary.append(time);
         }
         anchor.append(summary, action);
-        row.append(anchor);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'projects-remove';
+        remove.textContent = '删除';
+        remove.setAttribute('aria-label', `删除 ${project.title}`);
+        remove.addEventListener('click', () => {
+          selectedRemoval = project;
+          confirmDescription.textContent = `「${project.title}」会从你的历史记录中移除，项目内容保存在云端。`;
+          confirmError.textContent = '';
+          confirmDialog.showModal();
+        });
+        row.append(anchor, remove);
         list.append(row);
       }
     } catch (error) {
@@ -108,7 +142,50 @@ export function mountProjectHistory(root) {
     }
   }
 
+  cancelRemove.addEventListener('click', () => confirmDialog.close());
+  confirmDialog.addEventListener('cancel', event => {
+    if (confirmRemove.disabled) event.preventDefault();
+  });
+  confirmRemove.addEventListener('click', async () => {
+    if (!selectedRemoval || confirmRemove.disabled) return;
+    confirmRemove.disabled = cancelRemove.disabled = true;
+    confirmError.textContent = '';
+    try {
+      await projects.removeFromHistory(selectedRemoval.id);
+      lastRemoved = selectedRemoval;
+      noticeStatus.textContent = `已删除「${lastRemoved.title}」的历史记录。`;
+      notice.hidden = undo.hidden = false;
+      confirmDialog.close();
+      await loadProjects();
+      if (!notice.hidden) undo.focus();
+    } catch (error) {
+      if (error.status === 401) location.replace(historyLogin);
+      else confirmError.textContent = error.message;
+    } finally {
+      confirmRemove.disabled = cancelRemove.disabled = false;
+    }
+  });
+  undo.addEventListener('click', async () => {
+    if (!lastRemoved || undo.disabled) return;
+    const project = lastRemoved;
+    undo.disabled = true;
+    try {
+      await projects.restoreToHistory(project.id);
+      if (lastRemoved !== project) return;
+      lastRemoved = null;
+      undo.hidden = true;
+      noticeStatus.textContent = `已恢复「${project.title}」的历史记录。`;
+      await loadProjects();
+    } catch (error) {
+      if (error.status === 401) location.replace(historyLogin);
+      else if (lastRemoved === project) noticeStatus.textContent = error.message;
+    } finally {
+      undo.disabled = false;
+    }
+  });
   workspace.addEventListener('change', () => {
+    lastRemoved = null;
+    notice.hidden = true;
     updateForm();
     void loadProjects();
   });

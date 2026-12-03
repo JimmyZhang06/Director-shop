@@ -1,7 +1,9 @@
 import { api } from './api-client.js';
 
 export const projects = {
-  list: workspace => api(`/workspaces/${workspace}/projects`),
+  list: (workspace, {history = false} = {}) => api(`/workspaces/${workspace}/projects${history ? '?history=true' : ''}`),
+  removeFromHistory: id => api(`/projects/${id}/history`, { method: 'DELETE' }),
+  restoreToHistory: id => api(`/projects/${id}/history`, { method: 'PUT' }),
   create: (workspace, body) => api(`/workspaces/${workspace}/projects`, { method: 'POST', body }),
   get: id => api(`/projects/${id}`),
   save: (id, body) => api(`/projects/${id}/storyboard`, { method: 'PUT', body }),

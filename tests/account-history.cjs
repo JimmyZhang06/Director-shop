@@ -25,10 +25,12 @@ async function check(browser, width) {
   let products = [{id: 'p1', name: '手冲咖啡', status: 'active', asset_ids: []}];
   let list = [existing];
   let workspaceUnavailable = false;
+  const hiddenHistory = new Set();
+  let rejectRemoval = true;
   try {
     await page.route(origin + '/**', async route => {
       const request = route.request();
-      const {pathname} = new URL(request.url());
+      const {pathname, searchParams} = new URL(request.url());
       if (!pathname.startsWith('/api/v1/')) {
         if (deployed) return route.continue();
         const file = path.join('dist', path.extname(pathname) ? pathname.slice(1) : 'index.html');
@@ -52,7 +54,21 @@ async function check(browser, width) {
         return send({resets_at: '2026-12-04T00:00:00Z', items: [{capability: 'llm.chat',
           used: isViewer ? 0 : 3, limit: isViewer ? 0 : 8, remaining: isViewer ? 0 : 5}]});
       }
-      if (pathname.endsWith('/projects')) return send(pathname.includes(viewer.id) ? [] : list);
+      if (pathname.endsWith('/projects')) {
+        const records = searchParams.get('history') === 'true' ? list.filter(item => !hiddenHistory.has(item.id)) : list;
+        return send(pathname.includes(viewer.id) ? [] : records);
+      }
+      if (pathname === `/api/v1/projects/${existing.id}/history`) {
+        if (request.method() === 'DELETE') {
+          if (rejectRemoval) {
+            rejectRemoval = false;
+            return send({error: {message: '暂时无法删除，请重试'}}, 503);
+          }
+          hiddenHistory.add(existing.id);
+        } else if (request.method() === 'PUT') hiddenHistory.delete(existing.id);
+        else return send({}, 405);
+        return route.fulfill({status: 204});
+      }
       if (pathname.endsWith('/speech/transcriptions')) {
         if (!request.url().endsWith('project_id=' + created.id) || !request.postDataBuffer()?.length) return send({}, 400);
         return send({text: transcript, mock: false});
@@ -136,7 +152,27 @@ async function check(browser, width) {
     await history.getByRole('link', {name: /早餐短片/}).waitFor();
     await page.goto(origin + '/#history');
     await page.waitForURL(origin + '/history');
-    await history.getByRole('link', {name: /早餐短片/}).click();
+    const existingLink = history.getByRole('link', {name: /早餐短片/});
+    const removeExisting = history.getByRole('button', {name: '删除 早餐短片'});
+    const deleteDialog = page.getByRole('dialog', {name: '删除这条记录？'});
+    await removeExisting.click();
+    await deleteDialog.getByRole('button', {name: '取消'}).click();
+    await existingLink.waitFor();
+    await removeExisting.click();
+    await deleteDialog.getByRole('button', {name: '删除记录'}).click();
+    await deleteDialog.getByText('暂时无法删除，请重试', {exact: true}).waitFor();
+    await deleteDialog.getByRole('button', {name: '删除记录'}).click();
+    await history.getByText('已删除「早餐短片」的历史记录。', {exact: true}).waitFor();
+    await existingLink.waitFor({state: 'hidden'});
+    await history.getByRole('button', {name: '撤销删除'}).click();
+    await existingLink.waitFor();
+    await removeExisting.click();
+    await deleteDialog.getByRole('button', {name: '删除记录'}).click();
+    await history.getByText('已删除「早餐短片」的历史记录。', {exact: true}).waitFor();
+    await page.reload();
+    await history.getByText('这里还没有项目。你可以先新建一个。', {exact: true}).waitFor();
+    assert.equal(await existingLink.count(), 0);
+    await page.goto(origin + '/workbench?project=' + existing.id);
     await page.getByRole('heading', {name: existing.title}).waitFor();
     await page.getByRole('link', {name: '历史记录', exact: true}).click();
     await history.getByText('新建项目', {exact: true}).click();
