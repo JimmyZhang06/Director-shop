@@ -340,7 +340,14 @@ export function mountCreation(root) {
     top.replaceChildren(brand, node('span', sample ? '示例模式' : '云端创作', 'studio-chip'), navigation);
 
     const title = node('h2', sample ? '示例项目' : '云端项目');
-    sidebar.replaceChildren(title);
+    const sidebarHeader = node('div', '', 'studio-sidebar-heading');
+    sidebarHeader.append(title);
+    if (!sample && state.user) {
+      const all = link('查看全部', '/projects');
+      all.setAttribute('aria-label', '查看全部项目');
+      sidebarHeader.append(all);
+    }
+    sidebar.replaceChildren(sidebarHeader);
     if (sample) {
       sidebar.append(node('p', '清晨第一杯手冲', 'studio-project-current'), node('p', '用示例素材体验剧本、分镜和文字创作。', 'studio-subtle'));
       return;
@@ -528,7 +535,9 @@ export function mountCreation(root) {
         thread.append(button('生成剧本', () => void request('script'), true));
       }
       if (!history.length && project.storyboard) {
-        thread.append(node('p', '这个云端项目已有分镜。你可以打开制作工作台，或发消息开始整理剧本。', 'studio-subtle'));
+        const existing = node('section', '', 'studio-question');
+        existing.append(node('p', '这个项目已经有分镜。'), link('打开分镜编辑', '/workbench?project=' + encodeURIComponent(project.id) + '&stage=editor'));
+        thread.append(existing);
       }
       const active = pending();
       if (state.sent && !active) thread.append(node('p', state.sent, 'studio-user-note'));

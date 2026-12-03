@@ -15,13 +15,16 @@ import { initMobileTools } from './features/panels/mobile-tools.js';
 import { initMobileKeyboard } from './app/mobile-keyboard.js';
 import { initCatalog } from './features/catalog/catalog.js';
 import { initAccount } from './features/auth/account.js';
-import { canLeaveCloudProject, initCloudProjects, openSavedProject } from './features/projects/cloud.js';
+import { canLeaveCloudProject, initCloudStoryboardTools, openSavedProject, refreshCloudStoryboardTools } from './features/projects/cloud.js';
 
 const root = document.getElementById('app');
 
 if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
   const { mountAdmin } = await import('./features/admin/admin.js');
   mountAdmin(root);
+} else if (/^\/projects\/?$/.test(window.location.pathname)) {
+  const { mountProjectLibrary } = await import('./features/projects/library.js');
+  mountProjectLibrary(root);
 } else if (window.location.pathname === '/' || /^\/(?:create(?:\/|$)|example\/?$)/.test(window.location.pathname)) {
   const { mountCreation } = await import('./features/creation/creation.js');
   mountCreation(root);
@@ -29,7 +32,7 @@ if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
   const workbench = document.createElement('div');
   mountShell(workbench);
   root.replaceChildren(workbench);
-  const openCloud = initCloudProjects(renderAll, stopPlayback);
+  initCloudStoryboardTools(renderAll, stopPlayback);
   const openCatalog = initCatalog();
   initMobileKeyboard(document.querySelector('.app-shell'));
 
@@ -64,10 +67,11 @@ if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
   initMobileTools();
   initCustomSelects(root);
   initAccount(root, workbench, {
-    openCloud,
+    canLeaveCloudProject,
     openCatalog,
     syncTools,
     stopPlayback,
+    refreshCloudStoryboardTools,
     resetCloud() {
       if (!state.cloudProject) return;
       stopPlayback();

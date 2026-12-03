@@ -31,6 +31,8 @@
 .studio-sidebar, .studio-panel { min-width: 0; padding: 20px 16px; }
 .studio-sidebar { border-inline-end: 1px solid var(--studio-border); display: grid; align-content: start; gap: 12px; }
 .studio-sidebar h2, .studio-panel h2 { font-size: 17px; font-weight: 700; }
+.studio-sidebar-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.studio-sidebar-heading .studio-button { min-height: 28px; padding: 3px 7px; font-size: 12px; }
 .studio-sidebar .studio-button { justify-content: flex-start; text-align: start; }
 .studio-project-current { padding: 9px 10px; border-radius: 8px; background: #e8ece1; font-weight: 650; }
 .studio-project-list { display: grid; gap: 4px; }

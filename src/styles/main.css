@@ -1239,34 +1239,3 @@ input[type="range"]::-webkit-slider-thumb {
   from { opacity: 0; transform: translateY(-0.4rem); }
   to { opacity: 1; transform: translateY(0); }
 }
-
-
-.cloud-project-dialog {
-  width: min(calc(100% - 24px), 31rem);
-}
-
-.cloud-project-section {
-  min-width: 0;
-  padding: 0.875rem;
-  border: 1px solid rgba(127, 151, 181, 0.17);
-  border-radius: 1.125rem;
-  background: rgba(255, 255, 255, 0.52);
-}
-
-.cloud-project-action {
-  min-height: 2.75rem;
-  width: fit-content;
-  max-width: 100%;
-  border-radius: 9999px;
-  font-weight: 500;
-}
-
-.cloud-project-action:disabled {
-  opacity: 0.45;
-  cursor: default;
-  transform: none;
-}
-
-.cloud-project-dialog .account-status {
-  overflow-wrap: anywhere;
-}

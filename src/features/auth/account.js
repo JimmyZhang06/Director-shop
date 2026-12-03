@@ -12,7 +12,7 @@ const views = {
 
 const adminRoles = ['platform_super_admin', 'platform_operator'];
 
-export function initAccount(root, workbench, { openCloud, openCatalog, syncTools, stopPlayback, resetCloud }) {
+export function initAccount(root, workbench, { canLeaveCloudProject, openCatalog, syncTools, stopPlayback, refreshCloudStoryboardTools, resetCloud }) {
   const button = workbench.querySelector('#btnAccount');
   const page = document.createElement('div');
   page.className = 'account-page';
@@ -59,7 +59,7 @@ export function initAccount(root, workbench, { openCloud, openCatalog, syncTools
           </div>
         </dl>
         <nav class="account-page-actions mt-7" aria-label="工作空间入口">
-          <button type="button" class="voice-orb account-submit" data-cloud>云端项目</button>
+          <a href="/projects" class="voice-orb account-submit inline-flex items-center justify-center" data-cloud>我的项目</a>
           <button type="button" class="account-option" data-catalog>商家与商品</button>
           <a class="account-option inline-flex items-center justify-center" href="/admin" data-admin hidden>管理后台</a>
         </nav>
@@ -85,7 +85,7 @@ export function initAccount(root, workbench, { openCloud, openCatalog, syncTools
   let routeVersion = 0;
   let returnUrl = location.pathname === '/workbench' ? location.pathname + location.search + location.hash : '/';
   const nextPath = new URLSearchParams(location.search).get('next');
-  const resumePath = ['/','/example','/create'].includes(nextPath) || /^\/create\/[a-f0-9-]{36}$/i.test(nextPath ?? '') ? nextPath : null;
+  const resumePath = ['/', '/example', '/create', '/projects'].includes(nextPath) || /^\/create\/[a-f0-9-]{36}$/i.test(nextPath ?? '') ? nextPath : null;
   let mode = 'login';
   let workspaceMessage = '';
 
@@ -145,6 +145,7 @@ export function initAccount(root, workbench, { openCloud, openCatalog, syncTools
     state.workspaces = workspaces;
     button.textContent = user ? '我的账号' : '登录';
     button.href = user ? '/account' : '/login';
+    refreshCloudStoryboardTools();
   }
 
   async function refreshAccount() {
@@ -227,12 +228,13 @@ export function initAccount(root, workbench, { openCloud, openCatalog, syncTools
   });
   window.addEventListener('popstate', () => renderRoute());
 
-  for (const [selector, open] of [['[data-cloud]', openCloud], ['[data-catalog]', openCatalog]]) {
-    find(selector).addEventListener('click', () => {
-      navigate('/workbench');
-      open();
-    });
-  }
+  find('[data-cloud]').addEventListener('click', event => {
+    if (!canLeaveCloudProject()) event.preventDefault();
+  });
+  find('[data-catalog]').addEventListener('click', () => {
+    navigate('/workbench');
+    openCatalog();
+  });
 
   form.addEventListener('submit', async event => {
     event.preventDefault();

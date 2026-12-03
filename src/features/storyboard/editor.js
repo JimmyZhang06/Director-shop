@@ -5,8 +5,10 @@ import { getTotalDuration, formatTime, getShotRanges, pushVersion, renumberShots
 import { applyDirectorInstruction } from './director.js';
 import { openConfirmModal } from '../production/production.js';
 import { renderIcons } from '../../shared/icons.js';
+import { refreshCloudStoryboardTools } from '../projects/cloud.js';
 
 export function renderEditor(flash = false) {
+  refreshCloudStoryboardTools();
   const activeIdx = Math.max(0, state.shots.findIndex(shot => shot.id === state.activeShotId));
   const shot = state.shots[activeIdx];
   if (!shot) return;
@@ -336,6 +338,9 @@ function initEditorNavigation() {
 
 export function initEditor(renderAll) {
   initEditorNavigation();
+  const manual = document.getElementById('manualEditorBody');
+  manual.addEventListener('input', refreshCloudStoryboardTools);
+  manual.addEventListener('change', refreshCloudStoryboardTools);
   document.getElementById('btnAddShot').addEventListener('click', () => {
     const n = state.shots.length + 1;
     const ns = {

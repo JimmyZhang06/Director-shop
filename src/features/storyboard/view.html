@@ -1,5 +1,11 @@
-<main id="stage-editor" class="hidden flex-1 min-h-0 overflow-hidden px-3 sm:px-8 lg:pr-20 pt-2">
-  <div class="editor-layout max-w-[96rem] mx-auto w-full min-h-0 flex flex-col gap-3">
+<main id="stage-editor" class="hidden flex-1 flex-col min-h-0 overflow-hidden px-3 sm:px-8 lg:pr-20 pt-2">
+  <div id="cloudStoryboardTools" class="mx-auto flex w-full max-w-[96rem] flex-wrap items-center gap-2 pb-2 text-sm">
+    <a data-projects href="/projects" class="floating-pill px-3 py-2">我的项目</a>
+    <button type="button" data-save hidden class="floating-pill px-3 py-2 disabled:opacity-50">保存分镜</button>
+    <button type="button" data-plan hidden class="floating-pill px-3 py-2 disabled:opacity-50">让 AI 重排分镜</button>
+    <span data-state class="px-1 text-ink-secondary" role="status"></span>
+  </div>
+  <div class="editor-layout max-w-[96rem] mx-auto w-full flex-1 min-h-0 flex flex-col gap-3">
     <aside class="editor-sidebar milk-card hidden min-w-0 flex-col overflow-hidden rounded-[24px] lg:flex" aria-labelledby="editorShotListTitle">
       <header class="flex items-center justify-between gap-2 border-b border-ink-primary/10 p-3 xl:p-4">
         <div>
@@ -52,6 +58,14 @@
           <button type="button" data-editor-pane="1" class="editor-quiet-button">返回预览</button>
         </div>
         <div id="manualEditorBody"></div>
+        <details id="copyStoryboard" class="mt-4 px-1 text-sm" hidden>
+          <summary class="cursor-pointer py-2 text-ink-secondary">把当前分镜另存为项目</summary>
+          <form class="grid gap-2">
+            <label>新项目名称 <input name="title" class="tool-input bg-white/80" required maxlength="120"></label>
+            <label>工作空间 <select name="workspace" aria-label="保存到工作空间" class="tool-input bg-white/80"></select></label>
+            <button type="submit" class="floating-pill px-3 py-2 disabled:opacity-50">保存副本</button>
+          </form>
+        </details>
         <details class="mt-4 px-1 pb-3 lg:hidden">
           <summary class="cursor-pointer py-2 text-sm text-ink-secondary">分镜管理</summary>
           <div id="editorMobileActions" class="pt-2"></div>
