@@ -6,6 +6,7 @@ from pydantic import BaseModel, EmailStr, StringConstraints
 from sqlalchemy import select
 
 from .models import Membership, User, Workspace
+from .quotas import daily_usage
 from .security import CurrentUser, Db
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
@@ -60,6 +61,12 @@ def get_workspace(workspace_id: UUID, user: CurrentUser, db: Db):
     member = membership(db, workspace_id, user.id)
     workspace = db.get(Workspace, workspace_id)
     return {"id": workspace.id, "name": workspace.name, "role": member.role}
+
+
+@router.get("/{workspace_id}/usage")
+def get_usage(workspace_id: UUID, user: CurrentUser, db: Db):
+    role = membership(db, workspace_id, user.id).role
+    return daily_usage(db, workspace_id, user.id, role)
 
 
 @router.get("/{workspace_id}/members")

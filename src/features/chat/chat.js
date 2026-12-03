@@ -15,6 +15,7 @@ export function renderChat(renderAll) {
   const latestBoard = state.messages.findLastIndex(message => message.showCards);
   const brief = document.getElementById('chatProjectBrief');
   const cloudBrief = document.getElementById('chatCloudBrief');
+  document.getElementById('history').hidden = location.pathname !== '/' || Boolean(state.creationFlow || state.cloudProject);
   document.getElementById('chatHero').hidden = Boolean(state.creationFlow);
   if (state.creationFlow) {
     brief.hidden = cloudBrief.hidden = true;

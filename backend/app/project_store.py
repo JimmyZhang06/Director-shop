@@ -10,7 +10,7 @@ EDITORS = CREATORS | {"editor"}
 
 def project_info(project):
     return {"id": project.id, "workspace_id": project.workspace_id, "title": project.title,
-            "preset": project.preset, "revision": project.revision}
+            "preset": project.preset, "revision": project.revision, "updated_at": project.updated_at}
 
 
 def project_access(db, project_id, user_id, roles=None, lock=False):

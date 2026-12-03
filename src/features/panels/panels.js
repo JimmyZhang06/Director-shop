@@ -6,6 +6,7 @@ import { state } from '../../app/state.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
 import { renderIcons } from '../../shared/icons.js';
 import { getShotRanges, pushVersion } from '../storyboard/model.js';
+import { mountCatalog } from '../catalog/catalog.js';
 
 let perfChartInstance = null;
 let releaseReport;
@@ -15,11 +16,11 @@ const toolTitles = {
   reference: '参考片拆解',
   library: '素材与配方',
   performance: '表现复盘',
-  profile: '小店档案',
   sky: '天光氛围'
 };
 
 function syncToolPage(renderAll, stopPlayback) {
+  if (location.hash === '#/tools/profile') history.replaceState(null, '', '#/tools/memory');
   const key = location.hash.match(/^#\/tools\/([a-z]+)$/)?.[1];
   state.activeBubble = Object.prototype.hasOwnProperty.call(toolTitles, key) ? key : null;
   const page = document.getElementById('toolPage');
@@ -88,8 +89,12 @@ function renderToolPage(renderAll) {
   body.dataset.tool = key;
 
   if (key === 'memory') {
+    const existingCatalog = body.querySelector('[data-memory-catalog]');
     body.innerHTML = `
-      <p class="text-xs text-ink-secondary leading-relaxed">导演会自动结合以下小店资料进行创作。你可以随时移除或恢复任意一项，让生成结果始终贴合你的店面气质。</p>
+      <div class="space-y-1 border-t border-ink-primary/10 pt-4">
+        <h2 class="font-serif text-xl">创作记忆</h2>
+        <p class="text-sm text-ink-secondary">这些条目用于本次会话，可以随时关闭引用。</p>
+      </div>
       <div class="grid gap-3 md:grid-cols-2">
         ${state.contextItems.map(item => `
           <div class="bg-white/75 border ${item.enabled ? 'border-ink-primary/10' : 'border-ink-primary/5 opacity-55'} rounded-2xl p-4 transition-all">
@@ -114,6 +119,10 @@ function renderToolPage(renderAll) {
         </div>
       </form>
     `;
+    const catalog = existingCatalog || document.createElement('section');
+    catalog.dataset.memoryCatalog = '';
+    body.prepend(catalog);
+    if (!existingCatalog) mountCatalog(catalog);
     const form = document.getElementById('memoryForm');
     let editingId = null;
     body.querySelectorAll('[data-edit-memory]').forEach(button => button.addEventListener('click', () => {
@@ -327,44 +336,6 @@ function renderToolPage(renderAll) {
         }
       });
     }
-  }
-
-  else if (key === 'profile') {
-    body.innerHTML = `
-      <div class="grid gap-6 lg:grid-cols-2 lg:items-start">
-      <div class="space-y-4 text-sm">
-        <div>
-          <label class="block text-ink-secondary mb-1.5">小店名称</label>
-          <input id="shopNameInput" type="text" value="${escapeHtml(state.shopName)}" class="w-full bg-white/85 border border-ink-primary/10 rounded-xl px-3.5 py-2.5 text-ink-primary outline-none focus:border-warm-accent" />
-        </div>
-        <div>
-          <label class="block text-ink-secondary mb-1.5">偏好的视频气质</label>
-          <input id="shopToneInput" type="text" value="${escapeHtml(state.shopTone)}" class="w-full bg-white/85 border border-ink-primary/10 rounded-xl px-3.5 py-2.5 text-ink-primary outline-none focus:border-warm-accent" />
-        </div>
-        <div>
-          <label class="block text-ink-secondary mb-1.5">不想在视频里出现的话 (Restrictions)</label>
-          <textarea id="shopAvoidInput" rows="2" class="w-full bg-white/85 border border-ink-primary/10 rounded-xl px-3.5 py-2.5 text-ink-primary outline-none focus:border-warm-accent resize-none">${escapeHtml(state.shopAvoid)}</textarea>
-        </div>
-        <button id="btnSaveShop" class="w-full py-2.5 rounded-full voice-orb text-white text-xs font-medium">保存小店记忆</button>
-      </div>
-      <div class="bg-white/75 rounded-2xl p-4 border border-ink-primary/8 space-y-2.5 text-xs">
-        <div class="flex justify-between"><span class="text-ink-secondary">Demo 预算上限</span><span class="font-mono text-ink-primary">¥100.00</span></div>
-        <div class="flex justify-between"><span class="text-ink-secondary">当前已用额度</span><span class="font-mono text-warm-accent">¥${state.budgetUsed.toFixed(2)}</span></div>
-        <div class="w-full h-1.5 bg-ink-primary/10 rounded-full overflow-hidden">
-          <div class="h-full bg-warm-accent transition-all" style="width:${Math.min(100, state.budgetUsed)}%"></div>
-        </div>
-      </div>
-      </div>
-    `;
-    document.getElementById('btnSaveShop').addEventListener('click', () => {
-      state.shopName = document.getElementById('shopNameInput').value.trim() || '我的小店';
-      state.shopTone = document.getElementById('shopToneInput').value.trim();
-      state.shopAvoid = document.getElementById('shopAvoidInput').value.trim();
-      state.contextItems[0].title = `${state.shopName} · 品牌调性`;
-      state.contextItems[0].detail = state.shopTone;
-      renderAll();
-      showToast(`已记住「${state.shopName}」的风格偏好`);
-    });
   }
 
   else if (key === 'sky') {

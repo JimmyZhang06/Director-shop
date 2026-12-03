@@ -16,6 +16,7 @@ class User(Base):
     __tablename__ = "users"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     email: Mapped[str] = mapped_column(String(254), unique=True)
+    display_name: Mapped[str | None] = mapped_column(String(80))
     password_hash: Mapped[str] = mapped_column(String(255))
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     platform_role: Mapped[str | None] = mapped_column(String(32))
@@ -120,6 +121,7 @@ class Project(Base):
     title: Mapped[str] = mapped_column(String(120))
     preset: Mapped[str] = mapped_column(String(16))
     revision: Mapped[int]
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
 class StoryboardVersion(Base):

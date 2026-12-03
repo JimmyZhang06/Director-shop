@@ -38,7 +38,7 @@ class TurnInput(BaseModel):
 def list_projects(workspace_id: UUID, user: CurrentUser, db: Db):
     membership(db, workspace_id, user.id)
     projects = db.scalars(select(Project).where(Project.workspace_id == workspace_id)
-                          .order_by(Project.title, Project.id))
+                          .order_by(Project.updated_at.desc().nulls_last(), Project.title, Project.id))
     return [project_info(project) for project in projects]
 
 

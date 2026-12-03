@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -33,6 +33,10 @@ class CodeInput(EmailInput):
 
 class CodeWithPassword(CodeInput):
     password: Password
+
+
+class ProfileInput(BaseModel):
+    display_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
 def account(db, email, lock=False):
@@ -152,7 +156,14 @@ def reset(data: CodeWithPassword, request: Request, db: Db):
 
 @router.get("/me")
 def me(user: CurrentUser):
-    return {"id": user.id, "email": user.email, "platform_role": user.platform_role}
+    return {"id": user.id, "email": user.email, "display_name": user.display_name, "platform_role": user.platform_role}
+
+
+@router.put("/me")
+def update_profile(data: ProfileInput, user: CurrentUser, db: Db):
+    user.display_name = data.display_name
+    db.commit()
+    return me(user)
 
 
 @router.post("/logout", status_code=204)

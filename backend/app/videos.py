@@ -1,17 +1,17 @@
-from datetime import datetime, time, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
-from .models import AIAccessPolicy, Asset, ImageJob, VideoJob, Workspace, now
+from .models import AIAccessPolicy, Asset, ImageJob, VideoJob, Workspace
 from .video_provider import IMAGE_MODEL, MODEL
 from .projects import Revision
 from .project_store import CREATORS, latest_version, project_access, require_revision
 from .providers import route_models
+from .quotas import count_video_usage, today
 from .security import CurrentUser, Db
 from .storyboards import ShotId
 
@@ -27,10 +27,6 @@ class VideoInput(BaseModel):
     keyframe_asset_id: UUID | None = None
     duration_seconds: Annotated[int, Field(ge=3, le=15)] = 5
     aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
-
-
-def today():
-    return datetime.combine(now().date(), time.min, tzinfo=timezone.utc)
 
 
 def video_view(job):
@@ -73,10 +69,7 @@ def queue_video(project_id: UUID, data: VideoInput, user: CurrentUser, db: Db):
     policy = db.get(AIAccessPolicy, (CAPABILITY, role))
     if policy is None or policy.daily_limit == 0:
         raise HTTPException(403, "当前角色未开通视频生成")
-    used = db.scalar(select(func.count()).select_from(VideoJob).where(
-        VideoJob.workspace_id == project.workspace_id, VideoJob.user_id == user.id,
-        VideoJob.created_at >= today(),
-    ))
+    used = count_video_usage(db, project.workspace_id, user.id, today())
     if used >= policy.daily_limit:
         raise HTTPException(429, "已达到今日视频生成额度")
     expected_model = IMAGE_MODEL if data.keyframe_asset_id else MODEL

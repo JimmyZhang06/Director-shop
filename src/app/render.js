@@ -7,7 +7,6 @@ import { renderIcons } from '../shared/icons.js';
 
 export function renderAll() {
   renderBubbleDockState();
-  document.getElementById('topBudgetText').textContent = `¥${state.budgetUsed.toFixed(0)} / ¥100`;
 
   ['chat', 'editor', 'production'].forEach(st => {
     const el = document.getElementById(`stage-${st}`);

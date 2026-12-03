@@ -207,7 +207,7 @@ export function initCloudStoryboardTools(renderAll, stopPlayback) {
       const detail = await projects.create(form.elements.workspace.value, {
         title, preset: state.presetKey, shots,
       });
-      if (state.cloudProject !== source || !matches(snapshot)) return '已将分镜副本保存到我的项目';
+      if (state.cloudProject !== source || !matches(snapshot)) return '已将分镜副本保存到历史记录';
       stopPlayback();
       applyProject(detail, { reset: true });
       state.stage = 'editor';

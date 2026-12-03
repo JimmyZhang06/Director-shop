@@ -4,7 +4,9 @@ const post = (action, body) => api(`/auth/${action}`, { method: 'POST', body });
 
 export const auth = {
   me: () => api('/auth/me'),
+  updateProfile: body => api('/auth/me', { method: 'PUT', body }),
   workspaces: () => api('/workspaces'),
+  usage: workspace => api(`/workspaces/${workspace}/usage`),
   register: body => post('register', body),
   verify: body => post('verify', body),
   login: body => post('login', body),

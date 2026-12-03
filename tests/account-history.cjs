@@ -1,0 +1,139 @@
+// Build first. Run with Playwright Core and Chromium installed.
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const {chromium} = require(process.env.PLAYWRIGHT_CORE_PATH || 'playwright-core');
+
+const deployed = process.env.DIRECTOR_VERIFY_ORIGIN;
+const origin = deployed || 'https://director-account.test';
+const workspace = {id: 'a80730f5-afd4-43ab-b402-d62b04bee820', name: '我的小店', role: 'workspace_owner'};
+const viewer = {id: 'c385b5e8-708c-4fd2-ad6c-c5c53d6aecd5', name: '只读空间', role: 'viewer'};
+const user = {id: '7b5da284-575f-4b03-8e92-a738a20401a2', email: 'owner@example.test', platform_role: 'platform_super_admin'};
+const existing = {id: '5ca1b7da-6a58-471f-8de6-6ee06a53bca7', title: '早餐短片', updated_at: '2026-11-30T12:00:00Z'};
+const created = {id: '40a00199-1050-4c77-b24a-cdf3cfc9d202', title: '周末新品'};
+const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg'};
+
+async function check(browser, width) {
+  const page = await browser.newPage({viewport: {width, height: 850}});
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  let signedIn = false;
+  let identity = {...user, display_name: null};
+  let shop = {shop_name: '初始店名'};
+  let products = [{id: 'p1', name: '手冲咖啡', status: 'active', asset_ids: []}];
+  let list = [existing];
+  try {
+    await page.route(origin + '/**', async route => {
+      const request = route.request();
+      const {pathname} = new URL(request.url());
+      if (!pathname.startsWith('/api/v1/')) {
+        if (deployed) return route.continue();
+        const file = path.join('dist', path.extname(pathname) ? pathname.slice(1) : 'index.html');
+        return route.fulfill({body: await fs.readFile(file), contentType: types[path.extname(file)] || 'application/octet-stream'});
+      }
+      const send = (json, status = 200) => route.fulfill({json, status});
+      if (pathname.endsWith('/auth/login')) {
+        signedIn = true;
+        return send({email: user.email});
+      }
+      if (!signedIn) return send({error: {message: '需要登录'}}, 401);
+      if (pathname.endsWith('/auth/me')) {
+        if (request.method() === 'PUT') identity = {...identity, ...request.postDataJSON()};
+        return send(identity);
+      }
+      if (pathname.endsWith('/workspaces')) return send([workspace, viewer]);
+      if (pathname.endsWith('/usage')) {
+        const isViewer = pathname.includes(viewer.id);
+        return send({resets_at: '2026-12-04T00:00:00Z', items: [{capability: 'llm.chat',
+          used: isViewer ? 0 : 3, limit: isViewer ? 0 : 8, remaining: isViewer ? 0 : 5}]});
+      }
+      if (pathname.endsWith('/projects')) return send(pathname.includes(viewer.id) ? [] : list);
+      if (pathname.endsWith('/creation')) {
+        if (request.method() === 'POST') {
+          const input = request.postDataJSON();
+          if (input.title !== created.title || !input.request_key) return send({}, 400);
+          list = [created, existing];
+          return send(created, 201);
+        }
+        const project = pathname.includes(created.id) ? created : existing;
+        return send({...project, workspace_id: workspace.id, role: workspace.role, brief: {}, records: []});
+      }
+      if (pathname.endsWith('/shop-profile')) {
+        if (request.method() === 'PUT') shop = request.postDataJSON();
+        return send(shop);
+      }
+      if (pathname.endsWith('/products')) return send(products);
+      if (pathname.endsWith('/products/p1') && request.method() === 'PUT') {
+        products = [{...products[0], ...request.postDataJSON()}];
+        return send(products[0]);
+      }
+      if (pathname.endsWith('/assets')) return send([]);
+      return send({}, 404);
+    });
+    await page.goto(origin + '/projects');
+    const history = page.getByRole('region', {name: '历史记录'});
+    await history.getByRole('link', {name: '登录查看历史记录'}).click();
+    await page.getByRole('textbox', {name: '邮箱'}).fill(user.email);
+    await page.locator('input[name=password]').fill('Test-password-12345');
+    await page.getByRole('button', {name: '登录', exact: true}).click();
+    await page.waitForURL(origin + '/#history');
+    await history.getByRole('link', {name: /早餐短片/}).click();
+    await page.getByRole('heading', {name: existing.title}).waitFor();
+    await page.getByRole('link', {name: '历史记录', exact: true}).click();
+    await history.getByText('新建项目', {exact: true}).click();
+    await history.getByRole('textbox', {name: '项目名称'}).fill(created.title);
+    await history.getByRole('button', {name: '创建并开始'}).click();
+    await page.getByRole('heading', {name: created.title}).waitFor();
+    await page.goto(origin + '/account');
+    await page.getByRole('heading', {name: '我的账号'}).waitFor();
+    await page.getByText(user.id, {exact: true}).waitFor();
+    await page.getByText('已用 3 / 8 次 · 剩余 5 次', {exact: true}).waitFor();
+    await page.getByRole('combobox', {name: '额度工作空间'}).click();
+    await page.getByRole('option', {name: viewer.name, exact: true}).click();
+    await page.getByText('未开通', {exact: true}).waitFor();
+    await page.getByRole('textbox', {name: '显示名称'}).fill('小店主');
+    await page.getByRole('button', {name: '保存名称'}).click();
+    await page.getByText('名称已保存。').waitFor();
+    assert.equal(await page.getByRole('link', {name: '管理后台'}).count(), 0);
+    assert.equal(await page.getByRole('button', {name: '商家与商品'}).count(), 0);
+    await page.reload();
+    await page.getByRole('heading', {name: '我的账号'}).waitFor();
+    assert.equal(await page.getByRole('textbox', {name: '显示名称'}).inputValue(), '小店主');
+    await page.goto(origin + '/tools/memory');
+    await page.getByRole('heading', {name: '商家记忆'}).waitFor();
+    await page.getByText('商家档案', {exact: true}).click();
+    await page.getByRole('textbox', {name: '店铺名称'}).fill('花间咖啡');
+    await page.getByRole('button', {name: '保存档案'}).click();
+    await page.getByText('商家档案已保存').waitFor();
+    await page.getByText('商品目录', {exact: true}).click();
+    await page.getByRole('combobox', {name: '选择商品'}).click();
+    await page.getByRole('option', {name: '手冲咖啡', exact: true}).click();
+    await page.getByRole('textbox', {name: '商品名称'}).fill('花香手冲');
+    await page.getByRole('button', {name: '保存商品'}).click();
+    await page.getByText('商品已保存').waitFor();
+    await page.reload();
+    await page.getByText('商家档案', {exact: true}).click();
+    assert.equal(await page.getByRole('textbox', {name: '店铺名称'}).inputValue(), '花间咖啡');
+    assert.equal(await page.getByText('历史作品与参考片', {exact: true}).count(), 0);
+    await page.goto(origin + '/');
+    await page.getByRole('link', {name: '管理后台'}).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+    console.log(width + 'px history, account quotas and merchant memory passed');
+  } finally {
+    await page.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_PATH || undefined});
+  try {
+    const results = await Promise.allSettled([check(browser, 1366), check(browser, 390)]);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

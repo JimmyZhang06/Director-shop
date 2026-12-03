@@ -13,14 +13,16 @@ import { mountShell } from './app/shell.js';
 import { initCustomSelects } from './shared/select.js';
 import { initMobileTools } from './features/panels/mobile-tools.js';
 import { initMobileKeyboard } from './app/mobile-keyboard.js';
-import { initCatalog } from './features/catalog/catalog.js';
 import { initAccount } from './features/auth/account.js';
 import { canLeaveCloudProject, initCloudStoryboardTools, openSavedProject, refreshCloudStoryboardTools } from './features/projects/cloud.js';
 import { openCreationFlow, sendCreationMessage } from './features/creation/flow.js';
 import { creation } from './services/project-api.js';
 import { homepageIdeaKey } from './shared/conversation.js';
+import { mountProjectHistory } from './features/projects/library.js';
 
 const root = document.getElementById('app');
+if (/^\/projects\/?$/.test(location.pathname)) history.replaceState(null, '', '/#history');
+if (/^\/tools\/memory\/?$/.test(location.pathname)) history.replaceState(null, '', '/#/tools/memory');
 const oldCreationRoute = /^\/create(?:\/([a-f0-9-]{36}))?\/?$/i.exec(location.pathname);
 if (oldCreationRoute) {
   const params = new URLSearchParams(location.search);
@@ -32,15 +34,11 @@ if (oldCreationRoute) {
 if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
   const { mountAdmin } = await import('./features/admin/admin.js');
   mountAdmin(root);
-} else if (/^\/projects\/?$/.test(window.location.pathname)) {
-  const { mountProjectLibrary } = await import('./features/projects/library.js');
-  mountProjectLibrary(root);
 } else {
   const workbench = document.createElement('div');
   mountShell(workbench);
   root.replaceChildren(workbench);
   initCloudStoryboardTools(renderAll, stopPlayback);
-  const openCatalog = initCatalog();
   initMobileKeyboard(document.querySelector('.app-shell'));
 
   const d = new Date();
@@ -88,11 +86,15 @@ if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
 
   loadPreset('cafe');
   const syncTools = initPanels(renderAll, stopPlayback);
+  const historySection = document.getElementById('history');
+  const updateHistory = mountProjectHistory(historySection);
+  if (location.hash === '#history') historySection.scrollIntoView();
   initMobileTools();
   initCustomSelects(root);
   initAccount(root, workbench, {
-    canLeaveCloudProject,
-    openCatalog,
+    updateHistory(user, workspaces, message) {
+      if (location.pathname === '/') updateHistory(user, workspaces, message);
+    },
     syncTools,
     stopPlayback,
     refreshCloudStoryboardTools,

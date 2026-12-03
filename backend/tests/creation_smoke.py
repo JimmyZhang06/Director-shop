@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.creation import create_mock
 from app.db import engine
-from app.models import AIAccessPolicy, AIModel, AIRoute, ChatUsage, CreationRecord, Membership, Provider, Workspace, now
+from app.models import (AIAccessPolicy, AIModel, AIRoute, CapabilityUsage, ChatUsage, CreationRecord,
+                        Membership, Project, Provider, VideoJob, Workspace, now)
 from app.providers import ProviderError
 from tests.planner_smoke import account
 
@@ -24,7 +25,7 @@ def main():
         provider = Provider(name=f"Creation mock {uuid4().hex}", kind="mock", enabled=True, timeout_seconds=2)
         db.add_all([workspace, provider])
         db.flush()
-        workspace_id, actor_id = workspace.id, user.id
+        workspace_id, actor_id, provider_id = workspace.id, user.id, provider.id
         db.add_all([Membership(workspace_id=workspace_id, user_id=user.id, role="workspace_owner"),
                     Membership(workspace_id=workspace_id, user_id=viewer.id, role="viewer")])
         model = AIModel(provider_id=provider.id, label="Creation smoke", model_id="mock-director",
@@ -38,6 +39,13 @@ def main():
         return response.json()
 
     start = f"/api/v1/workspaces/{workspace_id}/creation"
+    workspace_path = f"/api/v1/workspaces/{workspace_id}"
+    assert check(owner.get("/api/v1/auth/me"))["display_name"] is None
+    check(owner.put("/api/v1/auth/me", json={"display_name": "   "}), 422)
+    assert check(owner.put("/api/v1/auth/me", json={"display_name": " 小店导演 "}))["display_name"] == "小店导演"
+    assert check(owner.get("/api/v1/auth/me"))["id"] == str(actor_id)
+    assert check(reader.get("/api/v1/auth/me"))["display_name"] is None
+    check(outsider.get(workspace_path + "/usage"), 404)
     payload = {"request_key": str(uuid4()), "idea": "清晨第一杯手冲"}
     check(reader.post(start, json=payload), 403)
     draft = check(owner.post(start, json=payload), 201)
@@ -66,11 +74,33 @@ def main():
     assert named["idea"] == "" and named["brief"] == {} and named["records"] == [] and named["storyboard"] is None
     named_flow = f"/api/v1/projects/{named['id']}/creation"
     assert check(owner.get(named_flow)) == named
+    assert named["updated_at"]
+    assert check(owner.get(workspace_path + "/projects"))[0]["id"] == named["id"]
+    with Session(engine) as db, db.begin():
+        db.add_all([
+            Project(workspace_id=workspace_id, title="旧项目", preset="cafe", revision=1, updated_at=None),
+            VideoJob(project_id=UUID(named["id"]), workspace_id=workspace_id, user_id=actor_id,
+                     request_key=uuid4(), version=1, shot_id="s1", prompt="", provider_id=provider_id, status="failed"),
+            CapabilityUsage(workspace_id=workspace_id, user_id=actor_id, day=now().date(),
+                            capability="image.generate", requests=2),
+        ])
+        db.merge(AIAccessPolicy(capability="image.generate", role="workspace_owner", daily_limit=1))
+        db.merge(AIAccessPolicy(capability="video.generate", role="workspace_owner", daily_limit=4))
+        db.flush()
+        legacy = db.query(Project).filter_by(workspace_id=workspace_id, title="旧项目").one()
+        legacy.updated_at = None
+    listed = check(owner.get(workspace_path + "/projects"))
+    assert listed[0]["id"] == named["id"] and listed[-1]["updated_at"] is None
     check(owner.post(named_flow + "/generate", json=generate("script", 1)), 422)
     first_idea = "给本周新到的绣球拍个短片"
     generated_named = check(owner.post(named_flow + "/generate", json=generate("script", 1, instruction=first_idea)))
     assert generated_named["idea"] == first_idea and generated_named["storyboard"] is None
     assert first_idea in generated_named["records"][0]["result"]["segments"][0]["voiceover"]
+    usage = {item["capability"]: item for item in check(owner.get(workspace_path + "/usage"))["items"]}
+    assert usage["llm.chat"]["used"] == 1 and usage["llm.chat"]["remaining"] == 11
+    assert usage["video.generate"]["used"] == 1 and usage["video.generate"]["remaining"] == 3
+    assert usage["image.generate"]["used"] == 2 and usage["image.generate"]["remaining"] == 0
+    assert all(item["used"] == 0 for item in check(reader.get(workspace_path + "/usage"))["items"])
     assert check(owner.post(start, json=named_payload), 201)["id"] == named["id"]
     check(owner.post(start, json={**named_payload, "title": "这是另一个项目"}), 409)
 

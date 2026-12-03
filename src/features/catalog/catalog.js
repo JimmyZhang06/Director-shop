@@ -1,5 +1,6 @@
 import { state } from '../../app/state.js';
 import { api } from '../../services/api-client.js';
+import { auth } from '../../services/auth-api.js';
 
 const profileFields = {
   shop_name: '店铺名称', category: '店铺分类', introduction: '店铺介绍',
@@ -56,24 +57,18 @@ function formValues(form) {
   }));
 }
 
-export function initCatalog() {
-  const dialog = document.createElement('dialog');
-  dialog.className = 'account-dialog milk-card text-ink-primary';
-  dialog.setAttribute('aria-labelledby', 'catalogTitle');
-  dialog.innerHTML = `
-    <header class="relative pr-10">
-      <button type="button" class="floating-pill account-close" data-close aria-label="关闭">×</button>
-      <h2 id="catalogTitle" class="font-serif text-2xl">商家与商品</h2>
-    </header>
-    <label class="account-field mt-4">工作空间
+export function mountCatalog(root) {
+  root.innerHTML = `
+    <label class="account-field" data-catalog-space hidden>工作空间
       <select data-workspace class="tool-input mt-1 bg-white/80"></select>
     </label>
     <p role="status" class="account-status"></p>
-    <details class="mt-5">
+    <a class="account-option" data-catalog-login href="/login?next=%2F%23%2Ftools%2Fmemory" hidden>登录管理商家资料</a>
+    <details data-editor class="mt-2" hidden>
       <summary class="cursor-pointer">商家档案</summary>
       <form data-profile class="mt-3 grid gap-2"></form>
     </details>
-    <details class="mt-4">
+    <details data-editor class="mt-4" hidden>
       <summary class="cursor-pointer">商品目录</summary>
       <select data-products aria-label="选择商品" class="tool-input mt-3 bg-white/80"></select>
       <form data-product class="mt-3 grid gap-2"></form>
@@ -84,21 +79,8 @@ export function initCatalog() {
         <input type="file" accept="image/jpeg,image/png,image/webp">
       </label>
     </details>
-    <details class="mt-4" data-references>
-      <summary class="cursor-pointer">历史作品与参考片</summary>
-      <label class="account-field mt-2">上传参考视频<input type="file" data-reference-upload accept="video/mp4"></label>
-      <form data-search class="mt-2 flex gap-2">
-        <input name="query" aria-label="搜索参考片" placeholder="名称、风格或标签" maxlength="120" class="tool-input min-w-0">
-        <button type="submit" class="account-option">搜索</button>
-      </form>
-      <label class="account-field mt-2">按已确认方案关联的商品筛选
-        <select data-reference-product class="tool-input bg-white/80"></select>
-      </label>
-      <ul data-reference-list class="mt-3 grid gap-3"></ul>
-    </details>
   `;
-  document.body.append(dialog);
-  const find = selector => dialog.querySelector(selector);
+  const find = selector => root.querySelector(selector);
   const workspace = find('[data-workspace]');
   const products = find('[data-products]');
   const profile = find('[data-profile]');
@@ -106,15 +88,13 @@ export function initCatalog() {
   const images = find('[data-images]');
   const upload = find('[data-upload] input');
   const status = find('[role=status]');
-  const references = find('[data-references]');
-  const referenceUpload = find('[data-reference-upload]');
-  const search = find('[data-search]');
-  const referenceProduct = find('[data-reference-product]');
+  const editors = root.querySelectorAll('[data-editor]');
+  let workspaces = [];
   let records = [];
   let busy = false;
 
   const path = () => `/workspaces/${workspace.value}`;
-  const role = () => state.workspaces.find(item => item.id === workspace.value)?.role;
+  const role = () => workspaces.find(item => item.id === workspace.value)?.role;
   const canEdit = () => ['workspace_owner', 'workspace_admin', 'creator'].includes(role());
 
   function submitButton(form, text) {
@@ -146,6 +126,7 @@ export function initCatalog() {
 
   async function load(selected = '') {
     if (!workspace.value) return;
+    editors.forEach(editor => { editor.hidden = true; });
     const [details, items, assets] = await Promise.all([
       api(path() + '/shop-profile'), api(path() + '/products'), api(path() + '/assets?kind=product_image'),
     ]);
@@ -159,12 +140,8 @@ export function initCatalog() {
     products.value = selected;
     images.replaceChildren(...assets.map(item => new Option(item.name, item.id)));
     find('[data-upload]').hidden = !canEdit();
-    referenceUpload.closest('label').hidden = !canEdit();
-    const filter = referenceProduct.value;
-    referenceProduct.replaceChildren(new Option('全部商品', ''), ...items.map(item => new Option(item.name, item.id)));
-    if (items.some(item => item.id === filter)) referenceProduct.value = filter;
-    if (references.open) await loadReferences();
     updateProduct();
+    editors.forEach(editor => { editor.hidden = false; });
   }
 
   async function run(action) {
@@ -175,76 +152,18 @@ export function initCatalog() {
     try {
       status.textContent = await action() ?? '';
     } catch (error) {
-      status.textContent = error.message;
+      if (error.status === 401) {
+        editors.forEach(editor => { editor.hidden = true; });
+        find('[data-catalog-login]').hidden = false;
+        status.textContent = '';
+      } else status.textContent = error.message;
     } finally {
       busy = workspace.disabled = products.disabled = upload.disabled = false;
     }
   }
 
-  async function loadReferences() {
-    const query = new URLSearchParams({ query: search.elements.query.value });
-    if (referenceProduct.value) query.set('product_id', referenceProduct.value);
-    const items = await api(path() + '/references?' + query);
-    const list = find('[data-reference-list]');
-    const entries = items.map(item => {
-      const row = document.createElement('li');
-      row.className = 'rounded-xl bg-white/70 p-3 text-sm';
-      const title = document.createElement('p');
-      title.textContent = item.name;
-      const video = document.createElement('video');
-      video.className = 'my-2 max-h-48 w-full rounded-lg';
-      video.controls = true;
-      video.preload = 'none';
-      video.src = `/api/v1${path()}/assets/${item.id}/content`;
-      row.append(title, video);
-      if (item.analysis) {
-        const notes = document.createElement('p');
-        notes.textContent = [item.analysis.summary, item.analysis.framing, item.analysis.lighting,
-          item.analysis.color, item.analysis.rhythm, item.analysis.tags.join(' · ')].filter(Boolean).join(' · ');
-        row.append(notes);
-      } else if (canEdit()) {
-        const analyze = document.createElement('button');
-        analyze.type = 'button';
-        analyze.className = 'account-option';
-        analyze.textContent = item.analysis_status === 'failed' ? '重试分析' : '分析参考片';
-        analyze.addEventListener('click', () => run(async () => {
-          const result = await api(path() + `/references/${item.id}/analysis`, { method: 'POST', timeout: 180000 });
-          await loadReferences();
-          return result.analysis_status === 'succeeded' ? '分析已保存' : '分析失败，可重试或直接用文字描述参考风格。';
-        }));
-        row.append(analyze);
-      }
-      return row;
-    });
-    list.replaceChildren(...entries);
-    if (!entries.length) list.textContent = '暂无参考片';
-  }
-
-  references.addEventListener('toggle', () => {
-    if (references.open && workspace.value) run(loadReferences);
-  });
-  referenceProduct.addEventListener('change', () => run(loadReferences));
-  search.addEventListener('submit', event => {
-    event.preventDefault();
-    run(loadReferences);
-  });
-  referenceUpload.addEventListener('change', () => {
-    const file = referenceUpload.files[0];
-    if (!file) return;
-    run(async () => {
-      const query = new URLSearchParams({ kind: 'reference_video', name: file.name });
-      if (state.cloudProject?.workspace_id === workspace.value) query.set('project_id', state.cloudProject.id);
-      await api(path() + '/assets?' + query, { method: 'POST', body: file, timeout: 60000 });
-      referenceUpload.value = '';
-      search.reset();
-      await loadReferences();
-      return '参考片已上传';
-    });
-  });
-
   workspace.addEventListener('change', () => run(() => load()));
   products.addEventListener('change', updateProduct);
-  find('[data-close]').addEventListener('click', () => dialog.close());
   profile.addEventListener('submit', event => {
     event.preventDefault();
     run(async () => {
@@ -260,6 +179,7 @@ export function initCatalog() {
         method: id ? 'PUT' : 'POST',
         body: { ...formValues(product), asset_ids: [...images.selectedOptions].map(option => option.value) },
       });
+      if (state.creationFlow?.project?.workspace_id === workspace.value) state.creationFlow.products = null;
       await load(saved.id);
       return '商品已保存';
     });
@@ -279,10 +199,13 @@ export function initCatalog() {
     });
   });
 
-  return () => {
-    workspace.replaceChildren(...state.workspaces.map(item => new Option(item.name, item.id)));
-    if (state.cloudProject) workspace.value = state.cloudProject.workspace_id;
-    dialog.showModal();
-    run(() => load());
-  };
+  void run(async () => {
+    workspaces = await auth.workspaces();
+    if (!workspaces.length) return '当前账号没有可用的工作空间。';
+    workspace.replaceChildren(...workspaces.map(item => new Option(item.name, item.id)));
+    const current = state.creationFlow?.project?.workspace_id || state.cloudProject?.workspace_id;
+    if (workspaces.some(item => item.id === current)) workspace.value = current;
+    find('[data-catalog-space]').hidden = workspaces.length < 2;
+    await load();
+  });
 }

@@ -11,8 +11,6 @@ export const state = {
   libraryFilter: 'all',
   presetKey: 'cafe',
   shopName: '拾光咖啡小店',
-  shopTone: '清晨自然光、温暖治愈、像朋友聊天一样真诚',
-  shopAvoid: '不要浮夸推销口吻，保持真实克制与商品细节一致。',
   projectTitle: PRESETS.cafe.projectTitle,
   brief: { ...PRESETS.cafe.brief },
   budgetUsed: 0,

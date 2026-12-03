@@ -97,9 +97,7 @@ Milestone 0 的云端聊天由 [Agent Service](backend/app/agent/orchestrator.py
 
 ### 云端项目
 
-从「我的账号」页面打开云端项目，在工作空间内创建项目、打开已有项目或保存当前分镜。
-
-![工作台中的云端项目对话框](docs/screenshots/cloud-projects-light.jpg)
+在首页「历史记录」按工作空间查看云端项目。可新建项目，或打开已有项目继续创作。
 
 ### AI 镜头生成
 
@@ -226,9 +224,9 @@ Vite 将浏览器的同源 /api 请求代理到 FastAPI。
 
 ### 2. 创建和保存云端项目
 
-1. 在工作台右上角打开「我的账号」，选择「云端项目」。
-2. 选择工作空间。
-3. 输入项目名称，选择当前预设分镜创建项目。
+1. 在首页打开「历史记录」。
+2. 有多个工作空间时，选择要使用的空间。
+3. 展开「新建项目」，输入项目名称后开始创作。
 4. 编辑分镜后点击「保存当前分镜」提交新版本。
 5. 重新打开项目，可查看最近 30 个分镜版本和 50 轮对话记录。
 
@@ -251,7 +249,7 @@ docker compose -p director-platform exec api \
 
 ## 商家档案与商品目录
 
-在「我的账号」页面打开「商家与商品」，选择工作空间。所有者和工作空间管理员可编辑商家档案，创作者也可以维护商品、上传商品图片，并在保存商品时将多张图片关联到商品。只读成员可以查看同一工作空间的资料。
+在快捷工具中打开「商家记忆」（`/#/tools/memory`）。所有者和工作空间管理员可编辑商家档案，创作者也可以维护商品、上传商品图片，并在保存商品时将多张图片关联到商品。只读成员可以查看同一工作空间的资料。
 
 对象由 S3 兼容存储托管，PostgreSQL 保存素材类型、大小、归属和存储键。素材内容通过会话鉴权的 API 读取。开发 Compose 使用 SeaweedFS，连接参数见 `backend/.env.example`。已有开发环境需补齐其中的对象存储变量。生产环境使用私有存储桶和受限凭据，并关闭自动建桶。
 
@@ -341,7 +339,7 @@ docker compose -p director-platform exec api \
 
 ### 参考片与语音
 
-在「商家与商品 → 历史作品与参考片」上传 MP4 并按需分析。可按名称、分析标签或已确认方案关联的商品筛选。视觉模型使用独立的 `vision.analyze` 路由和额度。服务端抽取最多四帧，参考片时长上限为 120 秒。已保存的分析可在导演分镜规划中手动引用。
+已保存的参考片分析可在导演分镜规划中手动引用。分析接口使用独立的 `vision.analyze` 路由和额度，支持最长 120 秒的参考片，服务端抽取最多四帧。
 
 为 `speech.stt` 和 `speech.tts` 分别配置兼容模型、路由和额度。TTS 模型参数可设置 `voice`，默认 `alloy`。云端语音面板支持录音、确认或编辑转写，再复用云端导演聊天。用户主动请求播报时才调用 TTS。应用不保存源录音。
 
@@ -478,10 +476,11 @@ API 前缀为 /api/v1。完整请求与响应结构可在启动服务后通过 /
 | POST | /auth/login | 登录并创建 Cookie 会话 |
 | POST | /auth/forgot-password | 发起密码重置 |
 | POST | /auth/reset-password | 重置密码并撤销现有会话 |
-| GET | /auth/me | 获取当前用户 |
+| GET / PUT | /auth/me | 获取当前账号资料 / 更新显示名称 |
 | POST | /auth/logout | 退出当前会话 |
 | POST | /auth/logout-all | 撤销账号全部会话 |
 | GET / POST | /workspaces | 列出 / 创建工作空间 |
+| GET | /workspaces/{workspace_id}/usage | 查看本人在工作空间的当日额度 |
 | GET | /workspaces/{workspace_id}/members | 查看成员（需管理权限） |
 | PUT | /workspaces/{workspace_id}/members | 添加或更新成员 |
 | DELETE | /workspaces/{workspace_id}/members/{user_id} | 移除成员 |

@@ -30,10 +30,7 @@ export function mountShell(root) {
         </nav>
 
         <div class="flex shrink-0 items-center gap-2">
-          <button data-bubble="profile" class="bubble-trigger hidden sm:inline-flex items-center gap-2 px-3.5 py-1.5 floating-pill text-[11px] font-mono text-ink-secondary hover:text-ink-primary transition-colors" title="查看预算与小店档案">
-            <span class="w-1.5 h-1.5 rounded-full bg-warm-sage"></span>
-            <span id="topBudgetText">¥0 / ¥100</span>
-          </button>
+          <a id="btnAdmin" href="/admin" class="floating-pill shrink-0 px-3 py-1.5 text-[11px] text-ink-primary" hidden>管理后台</a>
           <a id="btnAccount" href="/login" class="floating-pill inline-flex shrink-0 items-center px-3 py-1.5 text-[11px] text-ink-primary">登录</a>
         </div>
       </header>

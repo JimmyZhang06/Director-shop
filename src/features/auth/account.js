@@ -11,8 +11,12 @@ const views = {
 };
 
 const adminRoles = ['platform_super_admin', 'platform_operator'];
+const capabilities = {
+  'llm.chat': '导演对话', 'video.generate': '视频生成', 'image.generate': '图片生成',
+  'speech.stt': '语音识别', 'speech.tts': '语音合成', 'vision.analyze': '参考片分析',
+};
 
-export function initAccount(root, workbench, { canLeaveCloudProject, openCatalog, syncTools, stopPlayback, refreshCloudStoryboardTools, resetCloud }) {
+export function initAccount(root, workbench, { updateHistory, syncTools, stopPlayback, refreshCloudStoryboardTools, resetCloud }) {
   const button = workbench.querySelector('#btnAccount');
   const page = document.createElement('div');
   page.className = 'account-page';
@@ -44,21 +48,31 @@ export function initAccount(root, workbench, { canLeaveCloudProject, openCatalog
         <h1 class="font-serif text-3xl font-normal" tabindex="-1">我的账号</h1>
         <dl class="mt-6 space-y-5">
           <div>
+            <dt class="text-sm text-ink-secondary">显示名称</dt>
+            <dd class="mt-1">
+              <form data-name-form class="flex flex-wrap items-center gap-2">
+                <input class="tool-input min-w-0 flex-1" name="display_name" aria-label="显示名称" maxlength="80" required>
+                <button class="account-option" type="submit">保存名称</button>
+              </form>
+            </dd>
+          </div>
+          <div>
+            <dt class="text-sm text-ink-secondary">账号 ID</dt>
+            <dd data-id class="mt-1 break-all font-mono text-sm text-ink-primary"></dd>
+          </div>
+          <div>
             <dt class="text-sm text-ink-secondary">登录邮箱</dt>
             <dd data-address class="mt-1 break-all font-medium text-ink-primary"></dd>
           </div>
-          <div>
-            <dt class="text-sm text-ink-secondary">工作空间</dt>
-            <dd class="mt-1">
-              <ul data-workspaces class="grid gap-1 text-sm text-ink-primary"></ul>
-            </dd>
-          </div>
         </dl>
-        <nav class="account-page-actions mt-7" aria-label="工作空间入口">
-          <a href="/projects" class="voice-orb account-submit inline-flex items-center justify-center" data-cloud>我的项目</a>
-          <button type="button" class="account-option" data-catalog>商家与商品</button>
-          <a class="account-option inline-flex items-center justify-center" href="/admin" data-admin hidden>管理后台</a>
-        </nav>
+        <section class="account-usage mt-7 border-t border-ink-primary/10 pt-5" aria-labelledby="account-usage-title">
+          <h2 id="account-usage-title" class="font-serif text-xl">今日使用额度</h2>
+          <label class="account-field mt-3" data-usage-workspace>
+            工作空间 <select class="tool-input" aria-label="额度工作空间"></select>
+          </label>
+          <p class="mt-2 text-sm text-ink-secondary" data-usage-message role="status"></p>
+          <dl class="mt-2 divide-y divide-ink-primary/10" data-usage></dl>
+        </section>
         <div class="account-nav mt-6 flex flex-wrap gap-x-5 gap-y-2">
           <button class="account-link min-h-11" type="button" data-logout>退出登录</button>
           <button class="account-link min-h-11" type="button" data-logout-all>退出所有设备</button>
@@ -75,15 +89,21 @@ export function initAccount(root, workbench, { canLeaveCloudProject, openCatalog
   const navigation = find('[data-nav]');
   const loginPanel = find('[data-login-panel]');
   const profile = find('[data-profile]');
+  const nameForm = find('[data-name-form]');
+  const usageSpace = find('[data-usage-workspace] select');
+  const usageMessage = find('[data-usage-message]');
+  const usageList = find('[data-usage]');
   const logoutButtons = [find('[data-logout]'), find('[data-logout-all]')];
   const homeTitle = document.title;
   let route;
   let routeVersion = 0;
   let returnUrl = location.pathname === '/workbench' ? location.pathname + location.search + location.hash : '/';
   const nextPath = new URLSearchParams(location.search).get('next');
-  const resumePath = ['/', '/example', '/create', '/projects'].includes(nextPath) || /^\/create\/[a-f0-9-]{36}$/i.test(nextPath ?? '') ? nextPath : null;
+  const resumePath = ['/', '/#history', '/#/tools/memory', '/example', '/create', '/projects'].includes(nextPath) ||
+    /^\/create\/[a-f0-9-]{36}$/i.test(nextPath ?? '') ? nextPath : null;
   let mode = 'login';
   let workspaceMessage = '';
+  let usageRequest = 0;
 
   function clearSecrets() {
     form.elements.password.value = '';
@@ -121,27 +141,66 @@ export function initAccount(root, workbench, { canLeaveCloudProject, openCatalog
     heading.focus({ preventScroll: true });
   }
 
+  async function loadUsage() {
+    const request = ++usageRequest;
+    usageList.replaceChildren();
+    if (!usageSpace.value) {
+      usageMessage.textContent = workspaceMessage || '当前账号没有可用的工作空间。';
+      return;
+    }
+    usageMessage.textContent = '正在读取使用额度…';
+    try {
+      const {items, resets_at: resetsAt} = await auth.usage(usageSpace.value);
+      if (request !== usageRequest || route !== '/account') return;
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-sm';
+        const label = document.createElement('dt');
+        label.textContent = capabilities[item.capability] || item.capability;
+        const value = document.createElement('dd');
+        value.className = 'text-ink-secondary';
+        value.textContent = item.limit
+          ? `已用 ${item.used} / ${item.limit} 次 · 剩余 ${item.remaining} 次`
+          : item.used ? `已用 ${item.used} 次 · 当前未开通` : '未开通';
+        row.append(label, value);
+        usageList.append(row);
+      }
+      const reset = new Intl.DateTimeFormat('zh-CN', {dateStyle: 'medium', timeStyle: 'short'}).format(new Date(resetsAt));
+      usageMessage.textContent = `下次重置 ${reset}`;
+    } catch (error) {
+      if (request === usageRequest && route === '/account') usageMessage.textContent = error.message;
+    }
+  }
+
   function showProfile() {
     document.title = 'DIRECTOR · 我的账号';
     loginPanel.hidden = true;
     profile.hidden = false;
-    status.textContent = workspaceMessage;
+    status.textContent = '';
+    nameForm.elements.display_name.value = state.user.display_name ?? '';
+    nameForm.elements.display_name.placeholder = '设置显示名称';
+    find('[data-id]').textContent = state.user.id;
     find('[data-address]').textContent = state.user.email;
-    find('[data-admin]').hidden = !adminRoles.includes(state.user.platform_role);
-    find('[data-workspaces]').replaceChildren(...state.workspaces.map(workspace => {
-      const item = document.createElement('li');
-      item.textContent = workspace.name;
-      return item;
-    }));
+    const chosen = usageSpace.value || state.creationFlow?.project?.workspace_id || state.cloudProject?.workspace_id;
+    usageSpace.replaceChildren(...state.workspaces.map(workspace => new Option(workspace.name, workspace.id)));
+    if (state.workspaces.some(workspace => workspace.id === chosen)) usageSpace.value = chosen;
+    find('[data-usage-workspace]').hidden = state.workspaces.length === 0;
+    void loadUsage();
     profile.querySelector('h1').focus({ preventScroll: true });
   }
 
   function setAccount(user, workspaces = []) {
+    const identityChanged = state.user?.id !== user?.id;
     state.user = user;
     state.workspaces = workspaces;
     button.textContent = user ? '我的账号' : '登录';
     button.href = user ? '/account' : '/login';
+    workbench.querySelector('#btnAdmin').hidden = location.pathname !== '/' || !adminRoles.includes(user?.platform_role);
     refreshCloudStoryboardTools();
+    if (identityChanged) {
+      workbench.querySelector('[data-memory-catalog]')?.remove();
+      if (state.activeBubble === 'memory') syncTools();
+    }
   }
 
   async function refreshAccount() {
@@ -151,6 +210,7 @@ export function initAccount(root, workbench, { canLeaveCloudProject, openCatalog
       user = await auth.me();
     } catch (error) {
       setAccount(null);
+      updateHistory(null, [], error.status === 401 ? '' : error.message);
       if (error.status !== 401) throw error;
       return;
     }
@@ -159,8 +219,9 @@ export function initAccount(root, workbench, { canLeaveCloudProject, openCatalog
       setAccount(user, await auth.workspaces());
     } catch (error) {
       if (error.status === 401) setAccount(null);
-      workspaceMessage = error.message;
+      else workspaceMessage = error.message;
     }
+    updateHistory(state.user, state.workspaces, workspaceMessage);
   }
 
   const initialSession = refreshAccount().then(() => '', error => error.message);
@@ -224,12 +285,28 @@ export function initAccount(root, workbench, { canLeaveCloudProject, openCatalog
   });
   window.addEventListener('popstate', () => renderRoute());
 
-  find('[data-cloud]').addEventListener('click', event => {
-    if (!canLeaveCloudProject()) event.preventDefault();
-  });
-  find('[data-catalog]').addEventListener('click', () => {
-    navigate('/workbench');
-    openCatalog();
+  usageSpace.addEventListener('change', loadUsage);
+  nameForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const control = nameForm.querySelector('button');
+    const input = nameForm.elements.display_name;
+    if (control.disabled) return;
+    const version = routeVersion;
+    const id = state.user?.id;
+    control.disabled = input.disabled = true;
+    status.textContent = '';
+    try {
+      const updated = await auth.updateProfile({display_name: input.value.trim()});
+      if (state.user?.id === id) state.user = updated;
+      if (version === routeVersion) {
+        input.value = updated.display_name;
+        status.textContent = '名称已保存。';
+      }
+    } catch (error) {
+      if (version === routeVersion) status.textContent = error.message;
+    } finally {
+      control.disabled = input.disabled = false;
+    }
   });
 
   form.addEventListener('submit', async event => {
@@ -269,6 +346,7 @@ export function initAccount(root, workbench, { canLeaveCloudProject, openCatalog
       try {
         await auth[action]();
         setAccount(null);
+        updateHistory(null, []);
         resetCloud();
         if (version === routeVersion) navigate('/login', { replace: true, message: '已退出登录。' });
       } catch (error) {
