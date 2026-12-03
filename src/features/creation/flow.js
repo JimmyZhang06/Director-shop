@@ -261,35 +261,94 @@ function revise(flow, record, payload, renderAll, allowRebase = false) {
   }, true);
 }
 
-function showBrief(flow, renderAll, editable) {
-  const brief = node('details', '', 'milk-card studio-brief');
-  brief.open = flow.showBrief;
-  brief.addEventListener('toggle', () => { flow.showBrief = brief.open; });
-  brief.append(node('summary', '项目简报'));
+function showBrief(flow, renderAll, editable, idle) {
+  const brief = node('section', '', 'studio-brief');
+  const heading = node('div', '', 'studio-brief-heading');
+  heading.append(node('h2', '项目简报', 'font-serif'));
+  brief.append(heading);
   const project = flow.project;
-  if (!editable) {
+  if (!editable || !flow.showBrief) {
+    if (editable) {
+      const edit = button('编辑简报', () => {
+        flow.showBrief = true;
+        flow.briefSaved = false;
+        renderAll();
+        document.getElementById('studio-brief-title')?.focus();
+      });
+      edit.id = 'studio-edit-brief';
+      edit.disabled = !idle;
+      heading.append(edit);
+    }
+    const summary = node('dl', '', 'studio-brief-grid studio-brief-summary');
     for (const [key, label] of Object.entries(briefFields)) {
-      if (project.brief[key]) brief.append(node('p', label + ' · ' + project.brief[key]));
+      const value = project.brief?.[key];
+      if (!value) continue;
+      const item = node('div', '', key === 'constraints' ? 'studio-brief-wide' : '');
+      item.append(node('dt', label), node('dd', key === 'duration' ? value + ' 秒' : value));
+      summary.append(item);
+    }
+    brief.append(summary.childElementCount ? summary : node('p', '尚未填写简报', 'studio-subtle'));
+    if (flow.briefSaved) {
+      const notice = node('p', '简报已保存', 'studio-status');
+      notice.setAttribute('role', 'status');
+      brief.append(notice);
     }
     return brief;
   }
-  const form = node('form', '', 'studio-edit-form');
-  const title = field('项目名称', project.title, {max: 120});
+  const form = node('form', '', 'studio-brief-grid studio-brief-form');
+  const draft = flow.briefDraft ?? project;
+  const title = field('项目名称', draft.title, {max: 120});
+  title.control.id = 'studio-brief-title';
   title.control.required = true;
-  const fields = Object.entries(briefFields).map(([key, label]) => [key, field(label, project.brief[key],
-    {number: key === 'duration', max: key === 'duration' ? 120 : key === 'constraints' ? 2000 : 240, rows: key === 'constraints' ? 2 : 0})]);
-  const save = node('button', '保存简报', 'studio-button studio-primary voice-orb');
-  save.disabled = Boolean(flow.busy);
-  form.append(title.group, ...fields.map(([, value]) => value.group), save);
-  form.addEventListener('submit', event => {
+  title.control.disabled = !idle;
+  const fields = Object.entries(briefFields).map(([key, label]) => {
+    const value = field(key === 'duration' ? '目标时长（秒）' : label, draft.brief?.[key],
+      {number: key === 'duration', max: key === 'duration' ? 120 : key === 'constraints' ? 2000 : 240, rows: key === 'constraints' ? 2 : 0});
+    value.control.disabled = !idle;
+    if (key === 'constraints') value.group.classList.add('studio-brief-wide');
+    return [key, value];
+  });
+  const actions = node('div', '', 'studio-actions studio-brief-wide');
+  const save = node('button', '保存简报', 'studio-button studio-primary');
+  save.type = 'submit';
+  const close = () => {
+    flow.showBrief = false;
+    flow.briefDraft = null;
+    flow.briefError = '';
+  };
+  const cancel = button('取消编辑简报', () => {
+    close();
+    renderAll();
+    document.getElementById('studio-edit-brief')?.focus();
+  });
+  save.disabled = cancel.disabled = !idle;
+  actions.append(save, cancel);
+  form.append(title.group, ...fields.map(([, value]) => value.group), actions);
+  if (flow.briefError) {
+    const error = node('p', flow.briefError, 'studio-status studio-brief-wide');
+    error.setAttribute('role', 'alert');
+    form.append(error);
+  }
+  const read = () => ({title: title.control.value, brief: Object.fromEntries(fields.map(([key, value]) =>
+    [key, key === 'duration' ? Number(value.control.value) : value.control.value]))});
+  form.addEventListener('input', () => { flow.briefDraft = read(); });
+  form.addEventListener('submit', async event => {
     event.preventDefault();
-    void act(flow, '正在保存简报…', renderAll, async () => {
-      const data = {title: title.control.value, brief: Object.fromEntries(fields.map(([key, value]) =>
-        [key, key === 'duration' ? Number(value.control.value) : value.control.value]))};
+    if (!idle) return;
+    const data = flow.briefDraft = read();
+    flow.briefError = '';
+    await act(flow, '正在保存简报…', renderAll, async () => {
       if (flow.example) saveFlow(flow, {...project, ...data, revision: project.revision + 1});
       else saveFlow(flow, await creation.details(project.id, {...data, expected_revision: project.revision}));
-      flow.success = '简报已保存';
-    });
+      close();
+      flow.briefSaved = true;
+    }, true);
+    if (state.creationFlow !== flow) return;
+    if (flow.error) {
+      flow.briefError = flow.error;
+      flow.error = '';
+      renderAll();
+    } else document.getElementById('studio-edit-brief')?.focus();
   });
   brief.append(form);
   return brief;
@@ -376,8 +435,9 @@ export function renderCreationFlow(stream, renderAll) {
 
   stream.classList.add('inline-creation');
   stream.replaceChildren();
-  const intro = node('section', '', 'milk-card studio-intro');
-  intro.append(node('h1', project?.title || '今天想拍什么？', 'font-serif text-2xl'));
+  const intro = node('header', '', 'studio-intro');
+  const introTop = node('div', '', 'studio-intro-top');
+  introTop.append(node('h1', project?.title || '今天想拍什么？', 'font-serif'));
   const actions = node('div', '', 'studio-actions');
   actions.append(link('我的项目', '/projects'));
   for (const [kind, label] of Object.entries({script: '当前剧本', storyboard: '逐镜提示词', text: '当前文字稿'})) {
@@ -406,13 +466,14 @@ export function renderCreationFlow(stream, renderAll) {
     copyExample.disabled = !idle;
     actions.append(copyExample);
   }
-  intro.append(actions);
+  introTop.append(actions);
+  intro.append(introTop);
   if (!project?.idea && !project?.records?.length) {
     intro.append(node('p', '告诉导演拍摄对象、主题或目标，先写一版剧本。'));
   }
   stream.append(intro);
   if (project) {
-    stream.append(showBrief(flow, renderAll, editable));
+    stream.append(showBrief(flow, renderAll, editable, idle));
     if (!flow.example && canGenerate && !flow.products) {
       flow.products = [];
       void creation.products(project.workspace_id).then(products => {
@@ -421,7 +482,7 @@ export function renderCreationFlow(stream, renderAll) {
       }).catch(() => { /* Product context is optional. */ });
     }
     if (flow.products?.length) {
-      const items = node('details', '', 'milk-card studio-brief');
+      const items = node('details', '', 'studio-brief studio-products');
       items.open = Boolean(flow.showProducts);
       items.addEventListener('toggle', () => { flow.showProducts = items.open; });
       items.append(node('summary', '引用商品资料' + (flow.productIds.length ? ' · ' + flow.productIds.length : '')));

@@ -30,8 +30,10 @@ async function check(browser, width) {
   const edits = [];
   const generations = [];
   let revision = 3;
-  const project = () => ({id: projectId, title: '花束短片', workspace_id: workspace, preset: 'florist', role: 'workspace_owner',
-    idea: '介绍绣球花束', brief: {}, revision, records, confirmed_script_id: scriptId, storyboard: null});
+  let details = {title: '花束短片', brief: {subject: '新到的绣球', platform: '视频号', duration: 15}};
+  let briefSaves = 0;
+  const project = () => ({id: projectId, workspace_id: workspace, preset: 'florist', role: 'workspace_owner',
+    idea: '介绍绣球花束', ...details, revision, records, confirmed_script_id: scriptId, storyboard: null});
   const button = name => page.getByRole('button', {name, exact: true});
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
@@ -47,6 +49,14 @@ async function check(browser, width) {
         if (url.pathname.endsWith('/workspaces')) return send([{id: workspace, name: '测试空间', role: 'workspace_owner'}]);
         if (url.pathname.endsWith('/products')) return send([]);
         if (url.pathname.endsWith('/creation')) return send(project());
+        if (request.method() === 'PUT' && url.pathname.endsWith('/creation/details')) {
+          const {expected_revision, ...change} = request.postDataJSON();
+          if (expected_revision !== revision) return send({error: {message: '项目已有更新'}}, 409);
+          if (++briefSaves === 1) return send({error: {message: '保存暂不可用'}}, 503);
+          details = change;
+          revision++;
+          return send(project());
+        }
         if (url.pathname.endsWith('/generate')) {
           const data = request.postDataJSON();
           generations.push(data);
@@ -81,9 +91,14 @@ async function check(browser, width) {
       return route.fulfill({body: await fs.readFile(file), contentType: types[path.extname(file)] || 'application/octet-stream'});
     });
     await page.goto(origin + '/workbench?project=' + projectId);
+    const brief = page.locator('.studio-brief').first();
+    await brief.getByText('新到的绣球', {exact: true}).waitFor();
+    assert.equal(await brief.getByText('15 秒', {exact: true}).count(), 1);
+    assert.equal(await brief.getByRole('textbox').count(), 0);
     await button('当前剧本').click();
     await page.getByText('先拍花束全景', {exact: true}).waitFor();
-    for (const selector of ['.studio-artifact', '#inline-creation-detail', '#inline-creation-detail .studio-segment']) {
+    for (const selector of ['.studio-intro', '.studio-brief', '.studio-artifact', '#inline-creation-detail',
+      '#inline-creation-detail .studio-segment']) {
       const surface = await page.locator(selector).first().evaluate(element => {
         const { backgroundColor, boxShadow } = getComputedStyle(element);
         return {backgroundColor, boxShadow};
@@ -120,10 +135,30 @@ async function check(browser, width) {
     assert.equal(edits[1].data.expected_revision, 5);
     assert.equal(edits[1].target, remoteId);
     assert.equal(records.at(-1).result.shots[0].image_prompt, '另一标签页已保存的第一镜');
+    await button('编辑简报').click();
+    const title = brief.getByRole('textbox', {name: '项目名称'});
+    await title.fill('未保存的名称');
+    await button('取消编辑简报').click();
+    assert.equal(await title.count(), 0);
+    assert.equal(briefSaves, 0);
+    await page.goto(origin + '/workbench?project=' + projectId + '&panel=brief');
+    await title.fill('周末花束短片');
+    await brief.getByRole('spinbutton', {name: '目标时长（秒）'}).fill('30');
+    await button('保存简报').click();
+    await brief.getByRole('alert').getByText('保存暂不可用', {exact: true}).waitFor();
+    assert.equal(await title.inputValue(), '周末花束短片');
+    await button('保存简报').click();
+    await brief.getByRole('status').getByText('简报已保存', {exact: true}).waitFor();
+    await page.getByRole('heading', {name: '周末花束短片', exact: true}).waitFor();
+    assert.equal(await brief.getByText('30 秒', {exact: true}).count(), 1);
+    assert.equal(await title.count(), 0);
+    await page.goto(origin + '/example');
+    await page.getByRole('heading', {name: '项目简报', exact: true}).waitFor();
+    assert.equal(await page.locator('.studio-brief-summary').getByText('15 秒', {exact: true}).count(), 1);
     assert.equal(await page.locator('.studio-shell').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);
-    console.log(width + 'px shot prompts, correct target, refresh and conflict recovery passed');
+    console.log(width + 'px project brief, example layout, shot prompts and conflict recovery passed');
   } finally {
     await page.close();
   }
