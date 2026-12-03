@@ -369,7 +369,7 @@ export function mountCreation(root) {
     } else if (state.workspaces[0]) {
       sidebar.append(node('p', state.workspaces[0].name, 'studio-subtle'));
     }
-    const start = button('＋ 新建创作', () => void openProject(null));
+    const start = button('＋ 新建项目', () => void openProject(null));
     start.disabled = !canStart() || Boolean(state.operation);
     sidebar.append(start);
     const list = node('div', '', 'studio-project-list');
@@ -490,8 +490,16 @@ export function mountCreation(root) {
         thread.append(actions);
       }
       const history = records();
-      for (const record of history) {
-        if (record.instruction) thread.append(node('p', record.instruction, 'studio-user-note'));
+      if (!history.length && !project.idea && !project.storyboard && !state.thinking && canGenerate()) {
+        const empty = node('section', '', 'studio-question');
+        empty.append(node('h3', '这个项目想拍什么？'),
+          node('p', '告诉导演拍摄对象、主题或目标，先写一版剧本。'));
+        thread.append(empty);
+      }
+      for (const [index, record] of history.entries()) {
+        if (record.instruction && (index > 0 || record.instruction !== project.idea)) {
+          thread.append(node('p', record.instruction, 'studio-user-note'));
+        }
         if (record.status === 'ready' || record.status === 'stale') {
           thread.append(record.result.question ? question(record) : artifactCard(record, {open: openPanel,
             confirm, approved: approved(record), canConfirm: canConfirm(record), sample, changes: changesFor(record)}));
@@ -619,7 +627,9 @@ export function mountCreation(root) {
     }
     input.disabled = !usable || busy();
     submit.disabled = !usable || busy();
-    input.placeholder = state.project ? '说说你想怎么改' + kinds[state.mode] + '…' : '例如：我想拍一条 15 秒视频，介绍店里的第一杯手冲。';
+    input.placeholder = state.project && (state.project.idea || state.project.storyboard || activeRecords().length)
+      ? '说说你想怎么改' + kinds[state.mode] + '…'
+      : '例如：给周末上新的花束拍一条 15 秒短片。';
     if (!usable && state.project && !state.notice) note('当前角色可查看项目，生成需要创作者权限。');
     renderStatus();
   }

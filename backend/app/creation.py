@@ -101,9 +101,18 @@ instructions = {
 
 class Start(StrictModel):
     request_key: UUID
-    idea: Idea
+    idea: Idea | None = None
+    title: Title | None = None
     preset: Literal["cafe", "florist", "boutique"] = "cafe"
     sample_script: Script | None = None
+
+    @model_validator(mode="after")
+    def validate_start(self):
+        if not (self.title or self.idea):
+            raise ValueError("请填写项目名称或创作想法")
+        if self.sample_script and not self.sample_script.segments:
+            raise ValueError("示例需要完整的剧本")
+        return self
 
 
 class Details(StrictModel):
@@ -192,15 +201,15 @@ def start_creation(workspace_id: UUID, data: Start, user: CurrentUser, db: Db):
     if role not in CREATORS:
         raise HTTPException(403, "没有创建项目的权限")
     user_id = user.id
+    idea = data.idea or ""
     existing = start_match(db, user_id, data.request_key)
     if not existing:
-        if data.sample_script and not data.sample_script.segments:
-            raise HTTPException(422, "示例需要完整的剧本")
-        project = Project(workspace_id=workspace_id, title=data.idea.splitlines()[0][:48], preset=data.preset, revision=1)
+        project = Project(workspace_id=workspace_id, title=data.title or idea.splitlines()[0][:48],
+                          preset=data.preset, revision=1)
         db.add(project)
         db.flush()
         db.add(CreationSession(project_id=project.id, created_by=user_id, request_key=data.request_key,
-                               idea=data.idea, brief=data.sample_script.brief.model_dump() if data.sample_script else {}))
+                               idea=idea, brief=data.sample_script.brief.model_dump() if data.sample_script else {}))
         if data.sample_script:
             db.add(CreationRecord(project_id=project.id, id=uuid4(), created_by=user_id, kind="script", status="ready",
                                   expected_revision=1, request={}, result={**data.sample_script.model_dump(), "version": 1, "sample": True}))
@@ -213,7 +222,8 @@ def start_creation(workspace_id: UUID, data: Start, user: CurrentUser, db: Db):
             if not existing:
                 raise
     project, _ = project_access(db, existing.project_id, user_id)
-    if project.workspace_id != workspace_id or existing.idea != data.idea:
+    if (project.workspace_id != workspace_id or (data.idea is not None and existing.idea != data.idea)
+            or (data.title is not None and project.title != data.title)):
         raise HTTPException(409, "此创作请求已用于另一个项目")
     return creation_view(db, project, role)
 
@@ -237,7 +247,7 @@ def update_details(project_id: UUID, data: Details, user: CurrentUser, db: Db):
 
 
 def create_mock(kind, context):
-    idea = context["idea"][:120] or context["project"]["title"]
+    idea = (context["idea"] or context["instruction"] or context["project"]["title"])[:120]
     if kind == "script":
         return Script(message="我整理了一个三段式试稿。", brief=Brief(subject=idea, goal="介绍日常特色"),
                       segments=[Segment(label="开场", duration=4, voiceover=f"今天聊聊{idea}。"),

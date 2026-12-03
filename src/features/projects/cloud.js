@@ -1,7 +1,7 @@
 import { initPlanner } from './planner.js';
 import { state, loadPreset } from '../../app/state.js';
 import { ASSETS } from '../../data/assets.js';
-import { projects } from '../../services/project-api.js';
+import { creation, projects } from '../../services/project-api.js';
 
 const motions = {
   '温柔定格': 'kb-static', '慢慢推进': 'kb-push', '柔和横移': 'kb-pan', '轻轻拉远': 'kb-pull',
@@ -153,12 +153,15 @@ export function initCloudProjects(renderAll, stopPlayback) {
         </div>
       </section>
 
-      <section class="cloud-project-section grid gap-2.5" aria-label="创建云端项目">
+      <form class="cloud-project-section grid gap-2.5" aria-label="创建云端项目">
         <label class="grid min-w-0 gap-1.5 text-sm text-ink-secondary"><span>新项目名称</span>
-          <input data-title maxlength="120" class="tool-input min-w-0 bg-white/85 text-base text-ink-primary sm:text-sm">
+          <input data-title required maxlength="120" placeholder="例如：周末上新短片" class="tool-input min-w-0 bg-white/85 text-base text-ink-primary sm:text-sm">
         </label>
-        <button type="button" data-create class="floating-pill cloud-project-action px-4 text-sm">以当前分镜创建项目</button>
-      </section>
+        <div class="flex flex-wrap gap-2">
+          <button type="submit" data-create class="voice-orb cloud-project-action px-4 text-sm text-white">新建空白项目</button>
+          <button type="button" data-copy class="floating-pill cloud-project-action px-4 text-sm">复制当前分镜</button>
+        </div>
+      </form>
     </div>
     <p data-status role="status" class="account-status"></p>`;
   document.getElementById('app').append(dialog);
@@ -169,6 +172,7 @@ export function initCloudProjects(renderAll, stopPlayback) {
   const title = dialog.querySelector('[data-title]');
   const status = dialog.querySelector('[data-status]');
   const create = dialog.querySelector('[data-create]');
+  const duplicate = dialog.querySelector('[data-copy]');
   const open = dialog.querySelector('[data-open]');
   const save = dialog.querySelector('[data-save]');
   const planner = dialog.querySelector('[data-planner]');
@@ -188,11 +192,13 @@ export function initCloudProjects(renderAll, stopPlayback) {
     dialog.close();
     openPlanner();
   });
-  const controls = [workspace, list, create, open, save, planner];
+  const controls = [workspace, list, create, duplicate, open, save, planner];
+  let pendingCreate;
 
   function updateControls() {
     const role = state.workspaces.find(item => item.id === workspace.value)?.role;
     create.disabled = !writableRoles.slice(0, 3).includes(role);
+    duplicate.disabled = create.disabled;
     list.disabled = list.options.length < 2;
     open.disabled = !list.value;
     save.disabled = !writableRoles.includes(state.cloudProject?.role);
@@ -252,7 +258,24 @@ export function initCloudProjects(renderAll, stopPlayback) {
       renderAll();
     });
   });
-  create.addEventListener('click', () => run(async () => {
+  create.form.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = title.value.trim();
+    if (create.disabled || !canLeaveCloudProject()) return;
+    if (!name) {
+      status.textContent = '请输入新项目名称';
+      title.focus();
+      return;
+    }
+    const attempt = JSON.stringify([state.user?.id, workspace.value, name]);
+    if (pendingCreate?.attempt !== attempt) pendingCreate = {attempt, key: crypto.randomUUID()};
+    void run(async () => {
+      const project = await creation.start(workspace.value, {title: name, request_key: pendingCreate.key});
+      pendingCreate = null;
+      location.assign('/create/' + encodeURIComponent(project.id));
+    });
+  });
+  duplicate.addEventListener('click', () => run(async () => {
     if (state.cloudProject?.busy) throw new Error('请等待当前操作完成');
     if (!title.value.trim()) throw new Error('请输入新项目名称');
     const detail = await projects.create(workspace.value, {
@@ -262,7 +285,7 @@ export function initCloudProjects(renderAll, stopPlayback) {
     applyProject(detail, { reset: true });
     renderAll();
     await refreshList();
-    return '云端项目已创建';
+    return '已复制当前分镜';
   }));
   save.addEventListener('click', () => run(async () => {
     await saveCurrent();
@@ -278,7 +301,7 @@ export function initCloudProjects(renderAll, stopPlayback) {
     workspacePicker.hidden = !canSwitch;
     workspaceName.hidden = canSwitch;
     workspaceName.textContent = currentWorkspace?.name ?? '暂无工作空间';
-    title.value = state.projectTitle;
+    title.value = '';
     dialog.showModal();
     run(refreshList);
   };

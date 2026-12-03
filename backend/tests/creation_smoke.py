@@ -54,6 +54,22 @@ def main():
     check(owner.post(flow + "/generate", json=initial), 403)
     with Session(engine) as db, db.begin():
         db.merge(AIAccessPolicy(capability="llm.chat", role="workspace_owner", daily_limit=12))
+
+    named_payload = {"request_key": str(uuid4()), "title": "周末花束新品"}
+    check(owner.post(start, json={"request_key": str(uuid4())}), 422)
+    named = check(owner.post(start, json=named_payload), 201)
+    assert named["id"] != draft["id"] and named["title"] == named_payload["title"]
+    assert named["idea"] == "" and named["brief"] == {} and named["records"] == [] and named["storyboard"] is None
+    named_flow = f"/api/v1/projects/{named['id']}/creation"
+    assert check(owner.get(named_flow)) == named
+    check(owner.post(named_flow + "/generate", json=generate("script", 1)), 422)
+    first_idea = "给本周新到的绣球拍个短片"
+    generated_named = check(owner.post(named_flow + "/generate", json=generate("script", 1, instruction=first_idea)))
+    assert generated_named["idea"] == first_idea and generated_named["storyboard"] is None
+    assert first_idea in generated_named["records"][0]["result"]["segments"][0]["voiceover"]
+    assert check(owner.post(start, json=named_payload), 201)["id"] == named["id"]
+    check(owner.post(start, json={**named_payload, "title": "这是另一个项目"}), 409)
+
     generated = check(owner.post(flow + "/generate", json=initial))
     assert generated["revision"] == check(owner.post(flow + "/generate", json=initial))["revision"] == 2
     script = generated["records"][-1]
