@@ -13,19 +13,16 @@ export function renderChat(renderAll) {
   const stream = document.getElementById('chatStream');
   const totalDur = getTotalDuration();
   const latestBoard = state.messages.findLastIndex(message => message.showCards);
-  const brief = document.getElementById('chatProjectBrief');
   const cloudBrief = document.getElementById('chatCloudBrief');
   document.getElementById('chatHero').hidden = Boolean(state.creationFlow);
   if (state.creationFlow) {
-    brief.hidden = cloudBrief.hidden = true;
+    cloudBrief.hidden = true;
     renderCreationFlow(stream, renderAll);
     return;
   }
   renderCreationFlow(stream, renderAll);
-  brief.hidden = Boolean(state.cloudProject);
   cloudBrief.hidden = !state.cloudProject;
   if (state.cloudProject) cloudBrief.href = '/workbench?project=' + encodeURIComponent(state.cloudProject.id) + '&mode=cloud&panel=brief';
-  for (const item of brief.querySelectorAll('[data-brief]')) item.textContent = state.brief[item.dataset.brief];
 
   stream.innerHTML = state.messages.map((m, index) => {
     if (m.role === 'user') {
