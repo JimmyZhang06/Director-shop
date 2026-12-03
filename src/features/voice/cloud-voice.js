@@ -1,6 +1,14 @@
 import { state } from '../../app/state.js';
 import { api } from '../../services/api-client.js';
 import { hasSavedStoryboard, sendCloudChat } from '../projects/cloud.js';
+import { sendCreationMessage } from '../creation/flow.js';
+import { showToast } from '../../shared/dom.js';
+
+function spokenReply(record) {
+  if (record?.status !== 'ready') return '';
+  const result = record.result;
+  return result?.question || result?.message || result?.voiceover || '';
+}
 
 export function initCloudVoice(renderAll) {
   const dialog = document.createElement('dialog');
@@ -38,6 +46,8 @@ export function initCloudVoice(renderAll) {
   let busy = false;
   let replyText = '';
   let projectId;
+  let flow;
+  let dictation = false;
 
   function stopRecording() {
     clearTimeout(timer);
@@ -119,22 +129,48 @@ export function initCloudVoice(renderAll) {
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (!state.cloudProject || state.cloudProject.id !== projectId || !hasSavedStoryboard()) {
-      status.textContent = '请先保存当前云端分镜。';
+    if (busy || recorder?.state === 'recording') return;
+    const currentProject = flow ? state.creationFlow?.project : state.cloudProject;
+    if (currentProject?.id !== projectId) {
+      status.textContent = '项目已切换，请重新打开语音。';
       return;
     }
     const text = form.elements.text.value.trim();
     if (!text) return;
+    if (dictation) {
+      const input = document.getElementById('chatInput');
+      input.value = [input.value.trim(), text].filter(Boolean).join('\n').slice(0, input.maxLength);
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      dialog.close();
+      input.focus();
+      return;
+    }
+    if (flow ? document.getElementById('chatInput').disabled : !hasSavedStoryboard()) {
+      status.textContent = flow ? '请等待当前操作完成，或切换到最新版本。' : '请先保存当前云端分镜。';
+      return;
+    }
     act(async token => {
       status.textContent = '导演正在回复…';
-      await sendCloudChat(text);
-      renderAll();
-      if (token !== session) return;
       clearAudio();
-      replyText = state.messages.at(-1)?.text ?? '';
+      replyText = reply.textContent = '';
+      if (flow) {
+        const record = await sendCreationMessage(text, renderAll);
+        if (token !== session) return;
+        if (flow.error) throw new Error(flow.error);
+        if (record && !['ready', 'generating'].includes(record.status)) {
+          throw new Error('导演生成未完成，请在项目对话中查看状态。');
+        }
+        replyText = spokenReply(record);
+      } else {
+        await sendCloudChat(text);
+        renderAll();
+        if (token !== session) return;
+        replyText = state.messages.at(-1)?.text ?? '';
+      }
+      if (token !== session) return;
       reply.textContent = replyText;
       form.elements.text.value = '';
-      status.textContent = '已同步到项目对话。';
+      status.textContent = flow && !replyText ? '可在项目对话中查看这次生成的进度和结果。' : '已同步到项目对话。';
     });
   });
   tts.addEventListener('click', () => act(async token => {
@@ -157,10 +193,20 @@ export function initCloudVoice(renderAll) {
     clearAudio();
   });
 
-  return () => {
-    if (busy || dialog.open) return;
-    projectId = state.cloudProject.id;
-    replyText = reply.textContent = status.textContent = '';
+  return (quickDictation = false) => {
+    if (busy || recorder || dialog.open) return;
+    flow = state.creationFlow && !state.creationFlow.example ? state.creationFlow : null;
+    const project = flow ? flow.project : state.cloudProject;
+    if (!project?.id) {
+      showToast('请先在「历史记录」新建或打开项目，再使用云端语音。');
+      return;
+    }
+    projectId = project.id;
+    dictation = quickDictation;
+    submit.textContent = dictation ? '填入聊天输入框' : '发送给导演';
+    replyText = dictation ? '' : spokenReply(project.records?.findLast(item => spokenReply(item)));
+    reply.textContent = replyText;
+    status.textContent = '';
     form.reset();
     refresh();
     dialog.showModal();

@@ -77,8 +77,8 @@ if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
       leaveToolPage(renderAll);
     });
   });
-  initChat(renderAll);
-  initVoice(renderAll);
+  const openCloudDictation = initVoice(renderAll);
+  initChat(renderAll, openCloudDictation);
   initEditor(renderAll);
   initProduction(renderAll);
 

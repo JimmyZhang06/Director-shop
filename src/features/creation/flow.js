@@ -77,7 +77,7 @@ async function act(flow, message, renderAll, work, keepPosition = false) {
   const scroller = document.getElementById('chatScroll');
   if (!keepPosition) scroller.scrollTop = scroller.scrollHeight;
   try {
-    await work();
+    return await work();
   } catch (error) {
     flow.error = error.message;
     if (error.status === 409 && flow.project && !flow.example) {
@@ -155,7 +155,7 @@ async function generate(flow, kind, instruction, renderAll, original) {
   if (flow.busy || flow.generation?.checkUntil || flow.project?.records?.some(item => item.status === 'generating')) return;
   flow.kind = kind;
   flow.sent = instruction;
-  await act(flow, '导演正在生成' + kinds[kind] + '…', renderAll, async () => {
+  return act(flow, '导演正在生成' + kinds[kind] + '…', renderAll, async () => {
     if (flow.example) {
       await new Promise(resolve => setTimeout(resolve, 400));
       saveFlow(flow, generateExample(flow.project, kind, instruction, flow.field, flow.shotId));
@@ -203,6 +203,7 @@ async function generate(flow, kind, instruction, renderAll, original) {
     const record = fresh.records.find(item => item.id === key);
     if (record) resolveGeneration(flow, record, renderAll);
     else checkReceipt(flow.generation);
+    return record;
   });
 }
 

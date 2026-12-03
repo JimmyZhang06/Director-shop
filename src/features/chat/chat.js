@@ -102,7 +102,7 @@ export function renderChat(renderAll) {
   });
 }
 
-export function initChat(renderAll) {
+export function initChat(renderAll, openCloudDictation) {
   document.getElementById('chatCloudBrief').addEventListener('click', event => {
     if (!canLeaveCloudProject()) event.preventDefault();
   });
@@ -173,6 +173,7 @@ export function initChat(renderAll) {
   const btnQuickDictate = document.getElementById('btnQuickDictate');
   if (btnQuickDictate) {
     btnQuickDictate.addEventListener('click', () => {
+      if (openCloudDictation()) return;
       const input = document.getElementById('chatInput');
       if (quickDictating) {
         quickDictating = false;

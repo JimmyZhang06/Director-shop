@@ -12,9 +12,11 @@ const user = {id: '7b5da284-575f-4b03-8e92-a738a20401a2', email: 'owner@example.
 const existing = {id: '5ca1b7da-6a58-471f-8de6-6ee06a53bca7', title: '早餐短片', updated_at: '2026-11-30T12:00:00Z'};
 const created = {id: '40a00199-1050-4c77-b24a-cdf3cfc9d202', title: '周末新品'};
 const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg'};
+const transcript = '给周末新品拍一条短片';
+const spokenQuestion = '你希望这条短片拍多长？';
 
 async function check(browser, width) {
-  const page = await browser.newPage({viewport: {width, height: 850}});
+  const page = await browser.newPage({viewport: {width, height: 850}, permissions: ['microphone']});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   let signedIn = false;
@@ -51,6 +53,36 @@ async function check(browser, width) {
           used: isViewer ? 0 : 3, limit: isViewer ? 0 : 8, remaining: isViewer ? 0 : 5}]});
       }
       if (pathname.endsWith('/projects')) return send(pathname.includes(viewer.id) ? [] : list);
+      if (pathname.endsWith('/speech/transcriptions')) {
+        if (!request.url().endsWith('project_id=' + created.id) || !request.postDataBuffer()?.length) return send({}, 400);
+        return send({text: transcript, mock: false});
+      }
+      if (pathname.endsWith('/creation/generate')) {
+        const data = request.postDataJSON();
+        if (!pathname.includes(created.id) || data.instruction !== transcript) return send({}, 400);
+        return send({...created, workspace_id: workspace.id, role: workspace.role, revision: 2, brief: {}, records: [{
+          id: data.request_key, kind: 'script', status: 'ready', instruction: transcript,
+          result: {version: 1, message: '需要补充一个信息', question: spokenQuestion, options: [], segments: []},
+        }]});
+      }
+      if (pathname.endsWith('/speech/synthesis')) {
+        const data = request.postDataJSON();
+        if (data.project_id !== created.id || data.text !== spokenQuestion) return send({}, 400);
+        const wav = Buffer.alloc(44 + 1600);
+        wav.write('RIFF');
+        wav.writeUInt32LE(wav.length - 8, 4);
+        wav.write('WAVEfmt ', 8);
+        wav.writeUInt32LE(16, 16);
+        wav.writeUInt16LE(1, 20);
+        wav.writeUInt16LE(1, 22);
+        wav.writeUInt32LE(16000, 24);
+        wav.writeUInt32LE(32000, 28);
+        wav.writeUInt16LE(2, 32);
+        wav.writeUInt16LE(16, 34);
+        wav.write('data', 36);
+        wav.writeUInt32LE(1600, 40);
+        return route.fulfill({body: wav, contentType: 'audio/wav'});
+      }
       if (pathname.endsWith('/creation')) {
         if (request.method() === 'POST') {
           const input = request.postDataJSON();
@@ -111,6 +143,26 @@ async function check(browser, width) {
     await history.getByRole('textbox', {name: '项目名称'}).fill(created.title);
     await history.getByRole('button', {name: '创建并开始'}).click();
     await page.getByRole('heading', {name: created.title}).waitFor();
+    const voice = page.getByRole('dialog', {name: '语音导演'});
+    const composer = page.getByRole('textbox', {name: '导演聊天输入'});
+    const voiceInput = voice.getByRole('textbox', {name: '转写或输入指令'});
+    await page.locator('#btnQuickDictate').click();
+    await voice.getByRole('button', {name: '开始录音'}).click();
+    await voice.getByRole('button', {name: '停止并转写'}).click();
+    await voice.getByText('转写完成，可编辑后发送。', {exact: true}).waitFor();
+    assert.equal(await voiceInput.inputValue(), transcript);
+    await voice.getByRole('button', {name: '填入聊天输入框'}).click();
+    assert.equal(await composer.inputValue(), transcript);
+    await composer.fill('');
+    await composer.blur();
+    await page.locator('#btnOpenVoice').click();
+    await voiceInput.fill(transcript);
+    await voice.getByRole('button', {name: '发送给导演'}).click();
+    await voice.getByText(spokenQuestion, {exact: true}).waitFor();
+    await voice.getByRole('button', {name: '生成语音回复'}).click();
+    await voice.locator('audio').waitFor();
+    assert.match(await voice.locator('audio').getAttribute('src'), /^blob:/);
+    await voice.getByRole('button', {name: '关闭', exact: true}).click();
     await page.goto(origin + '/account');
     await page.getByRole('heading', {name: '我的账号'}).waitFor();
     await page.getByText(user.id, {exact: true}).waitFor();
@@ -146,14 +198,17 @@ async function check(browser, width) {
     await page.getByRole('link', {name: '管理后台'}).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);
-    console.log(width + 'px history, account quotas and merchant memory passed');
+    console.log(width + 'px history, cloud voice, account quotas and merchant memory passed');
   } finally {
     await page.close();
   }
 }
 
 (async () => {
-  const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_PATH || undefined});
+  const browser = await chromium.launch({
+    headless: true, executablePath: process.env.CHROME_PATH || undefined,
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  });
   try {
     const results = await Promise.allSettled([check(browser, 1366), check(browser, 390)]);
     for (const result of results) if (result.status === 'rejected') throw result.reason;

@@ -38,7 +38,8 @@ function updateVoiceText(txt) {
 }
 export function initVoice(renderAll) {
   const openCloudVoice = initCloudVoice(renderAll);
-  const showVoice = () => state.cloudProject ? openCloudVoice() : openVoice();
+  const usesCloudVoice = () => state.creationFlow ? !state.creationFlow.example : Boolean(state.cloudProject || location.pathname === '/');
+  const showVoice = () => usesCloudVoice() ? openCloudVoice() : openVoice();
   document.getElementById('btnOpenVoice').addEventListener('click', showVoice);
   document.getElementById('btnCopilotVoice').addEventListener('click', showVoice);
   document.getElementById('btnCloseVoiceX').addEventListener('click', closeVoice);
@@ -87,4 +88,9 @@ export function initVoice(renderAll) {
     renderEditor(true);
     showToast(`已同步到分镜 ${state.storyboardVersion}`);
   });
+  return () => {
+    if (!usesCloudVoice()) return false;
+    openCloudVoice(true);
+    return true;
+  };
 }
