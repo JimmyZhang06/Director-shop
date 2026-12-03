@@ -154,8 +154,49 @@ def main():
     expired_record = next(item for item in late["records"] if item["id"] == expired["request_key"])
     assert expired_record["status"] == "expired" and expired_record["result"] is None
     assert check(owner.post(named_flow + "/generate", json=expired))["revision"] == 4
+
+    first_shot, second_shot = board["result"]["shots"][:2]
+    prompt_edit = {"request_key": str(uuid4()), "expected_revision": 8, "shot_prompts": {
+        "shot_id": second_shot["id"], "image_prompt": "第二镜使用窗边侧光", "video_prompt": "慢慢推进到产品细节",
+    }}
+    preview = check(owner.put(flow + f"/artifacts/{board['id']}", json=prompt_edit))
+    manual = preview["records"][-1]
+    assert manual["result"]["shots"][0] == first_shot
+    assert manual["result"]["shots"][1]["image_prompt"] == prompt_edit["shot_prompts"]["image_prompt"]
+    assert preview["storyboard"]["number"] == 7
+
+    single_shot = generate("storyboard", 9, instruction="只改第二镜视频运镜",
+                           source_script_id=revised["id"], base_artifact_id=manual["id"], shot_id=second_shot["id"])
+    check(owner.post(flow + "/generate", json={**single_shot, "base_artifact_id": board["id"]}), 409)
+
+    def also_changes_first(provider, model, kind, context):
+        answer = create_mock(kind, context)
+        answer.shots.insert(0, answer.shots[0].model_copy(update={"id": first_shot["id"], "script": "不应被采用"}))
+        return answer
+
+    with patch("app.creation.generate_output", side_effect=also_changes_first):
+        scoped = check(owner.post(flow + "/generate", json=single_shot))
+    scoped_board = scoped["records"][-1]
+    assert scoped_board["result"]["shots"][0] == first_shot
+    assert scoped_board["result"]["shots"][1]["video_prompt"] == single_shot["instruction"]
+    applied = check(owner.post(flow + f"/artifacts/{scoped_board['id']}/confirm", json={"expected_revision": 10}))
+    assert applied["storyboard"]["shots"][1]["video_prompt"] == single_shot["instruction"]
+    check(owner.put(flow + "/details", json={
+        "expected_revision": 11, "title": "拍摄约束", "brief": {"constraints": "不提价格和折扣"},
+    }))
+
+    def with_context(provider, model, kind, context):
+        assert context["brief"]["constraints"] == "不提价格和折扣"
+        assert {"kind": "storyboard", "instruction": single_shot["instruction"]} in context["recent_creation"]
+        return create_mock(kind, context)
+
+    with patch("app.creation.generate_output", side_effect=with_context):
+        new_script = check(owner.post(flow + "/generate", json=generate("script", 12, instruction="开场轻松一点")))
+    assert new_script["brief"]["constraints"] == "不提价格和折扣"
+    assert new_script["records"][-1]["result"]["segments"][0]["visual"]
     print("Creation permissions, quota, idempotence, revision conflicts, both branches and legacy storyboard passed.")
     print("Concurrent recovery, single quota charge, genuine failure retry and expired result passed.")
+    print("Shot prompt editing, target isolation, confirmation and creative constraints passed.")
 
 
 if __name__ == "__main__":

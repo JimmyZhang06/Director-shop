@@ -49,3 +49,12 @@
 浏览器用例在 `tests/creation-recovery.cjs`。构建前端后，用 Playwright Core 运行。已有 Chromium 可以通过 `CHROME_PATH` 指定执行文件。单独验证断线场景可执行 `node tests/creation-recovery.cjs late`。
 
 后端用例在 `backend/tests/creation_smoke.py`，使用独立的 PostgreSQL 和 Redis。应用数据库迁移后，从 `backend` 目录运行 `python -m tests.creation_smoke`。
+
+## 第一轮界面和上下文修复
+
+- 剧本按段展示口播、字幕和拍摄画面。剧本卡可打开它对应的分镜，逐镜查看并复制关键帧和视频提示词。
+- 在分镜中选择「用对话修改第 N 镜」时，输入框标明镜头和版本。刷新后恢复该目标。服务端核对剧本、分镜和镜头的标识，并只采用指定镜头的改动。
+- 手改提示词先保存为草稿，确认分镜后才会进入制作版本。如果同时有别处保存，当前表单保留输入，可以查看云端内容，再将修改另存草稿。
+- 项目简报增加「持续遵守的要求」。生成时读取该字段，也带上最近六条已生成成功的创作指令。
+
+`tests/creation-shot-prompts.cjs` 覆盖桌面和手机上的剧本入口、复制提示词、刷新恢复修改对象、跨标签页冲突后的另存草稿。生成任务独立队列和更具体的失败提示属于后续阶段。

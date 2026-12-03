@@ -1,0 +1,136 @@
+// Build first, then run with Playwright Core and Chromium. See docs/DIRECTOR_CREATION_REVIEW.md.
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH || 'playwright-core');
+
+const deployed = process.env.DIRECTOR_VERIFY_ORIGIN;
+const origin = deployed || 'https://director-shots.test';
+const projectId = 'a9d63569-09fd-446e-a957-88471536a9c6';
+const workspace = '87e40258-b5e6-4ec8-9dac-83aa5fc0d348';
+const scriptId = 'f62cf176-bb7e-4ad0-907d-66c0086f001f';
+const boardId = 'b2da649a-4e8c-4626-8c91-00843598914a';
+const remoteId = '15d32174-3c2b-454e-b093-8d6755f14fe2';
+const script = {id: scriptId, kind: 'script', status: 'ready', result: {version: 2, message: '剧本',
+  segments: [{label: '开场', duration: 3, voiceover: '新来的绣球花。', subtitle: '今日到店', visual: '先拍花束全景'}]}};
+const initialShots = [
+  {id: 's1', role: '开场', duration: 4, shotSize: '中景', cameraMotion: '温柔定格', lighting: '自然光',
+    script: '今日到店', prompt: '花束全景', image_prompt: '窗边花束', video_prompt: '定格花束', image: 'florist'},
+  {id: 's2', role: '特写', duration: 5, shotSize: '近景', cameraMotion: '慢慢推进', lighting: '侧光',
+    script: '看看花瓣上的水珠', prompt: '花瓣上的水珠', image_prompt: '侧光下的绣球花瓣', video_prompt: '慢推至水珠', image: 'florist'},
+];
+const board = {id: boardId, kind: 'storyboard', status: 'ready', source_script_id: scriptId,
+  result: {version: 3, message: '分镜', shots: initialShots}};
+const types = {'.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.png':'image/png', '.jpg':'image/jpeg'};
+
+async function check(browser, width) {
+  const page = await browser.newPage({viewport: {width, height: 850}});
+  const errors = [];
+  const records = [script, board];
+  const edits = [];
+  const generations = [];
+  let revision = 3;
+  const project = () => ({id: projectId, title: '花束短片', workspace_id: workspace, preset: 'florist', role: 'workspace_owner',
+    idea: '介绍绣球花束', brief: {}, revision, records, confirmed_script_id: scriptId, storyboard: null});
+  const button = name => page.getByRole('button', {name, exact: true});
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {value: {writeText: async value => { window.lastCopiedPrompt = value; }}});
+  });
+  try {
+    await page.route(origin + '/**', async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const send = (json, status = 200) => route.fulfill({json, status});
+      if (url.pathname.startsWith('/api/v1/')) {
+        if (url.pathname.endsWith('/auth/me')) return send({id: 'owner', email: 'owner@example.test'});
+        if (url.pathname.endsWith('/workspaces')) return send([{id: workspace, name: '测试空间', role: 'workspace_owner'}]);
+        if (url.pathname.endsWith('/products')) return send([]);
+        if (url.pathname.endsWith('/creation')) return send(project());
+        if (url.pathname.endsWith('/generate')) {
+          const data = request.postDataJSON();
+          generations.push(data);
+          revision++;
+          const latest = records.at(-1);
+          records.push({...latest, id: data.request_key, instruction: data.instruction,
+            result: {...latest.result, version: revision, shots: [latest.result.shots[0],
+              {...latest.result.shots[1], video_prompt: '沿花瓣水平横移'}]}});
+          return send(project());
+        }
+        if (request.method() === 'PUT' && url.pathname.includes('/artifacts/')) {
+          const data = request.postDataJSON();
+          const target = url.pathname.split('/').at(-1);
+          edits.push({data, target});
+          const latest = records.at(-1);
+          revision++;
+          if (edits.length === 1) {
+            records.push({...latest, id: remoteId, result: {...latest.result, version: revision, shots: [
+              {...latest.result.shots[0], image_prompt: '另一标签页已保存的第一镜'}, latest.result.shots[1],
+            ]}});
+            return send({error: {message: '项目已有更新'}}, 409);
+          }
+          const {image_prompt, video_prompt} = data.shot_prompts;
+          records.push({...latest, id: data.request_key, result: {...latest.result, version: revision,
+            shots: [latest.result.shots[0], {...latest.result.shots[1], image_prompt, video_prompt}]}});
+          return send(project());
+        }
+        return send({}, 404);
+      }
+      if (deployed) return route.continue();
+      const file = path.join('dist', path.extname(url.pathname) ? url.pathname.slice(1) : 'index.html');
+      return route.fulfill({body: await fs.readFile(file), contentType: types[path.extname(file)] || 'application/octet-stream'});
+    });
+    await page.goto(origin + '/workbench?project=' + projectId);
+    await button('当前剧本').click();
+    await page.getByText('先拍花束全景', {exact: true}).waitFor();
+    await button('查看逐镜提示词').click();
+    await button('跳到第 2 镜').click();
+    await page.getByText('侧光下的绣球花瓣', {exact: true}).waitFor();
+    await button('复制视频提示词').click();
+    assert.match(await page.evaluate(() => window.lastCopiedPrompt), /慢推至水珠/);
+    await button('用对话修改第 2 镜').click();
+    const target = page.locator('#chatCreationTarget');
+    await target.getByText('当前修改：第 2 镜 · v3', {exact: true}).waitFor();
+    await page.reload();
+    await target.getByText('当前修改：第 2 镜 · v3', {exact: true}).waitFor();
+    const composer = page.getByRole('textbox', {name: '导演聊天输入'});
+    await composer.fill('将运镜改为水平横移');
+    await composer.press('Enter');
+    await target.getByText('当前修改：第 2 镜 · v4', {exact: true}).waitFor();
+    assert.equal(generations[0].shot_id, 's2');
+    assert.equal(generations[0].base_artifact_id, boardId);
+    assert.equal(generations[0].source_script_id, scriptId);
+    await button('编辑第 2 镜提示词').click();
+    const imagePrompt = page.getByRole('textbox', {name: '关键帧提示词', exact: true});
+    await imagePrompt.fill('我还没保存的第二镜提示词');
+    await button('保存提示词草稿').click();
+    await page.getByText('云端已有更新。', {exact: false}).waitFor();
+    assert.equal(await imagePrompt.inputValue(), '我还没保存的第二镜提示词');
+    await page.getByText('查看云端分镜 v5', {exact: true}).click();
+    await page.getByText('关键帧 · 侧光下的绣球花瓣', {exact: true}).waitFor();
+    await button('用我的修改另存草稿').click();
+    await page.getByText('我还没保存的第二镜提示词', {exact: true}).waitFor();
+    assert.equal(edits[1].data.expected_revision, 5);
+    assert.equal(edits[1].target, remoteId);
+    assert.equal(records.at(-1).result.shots[0].image_prompt, '另一标签页已保存的第一镜');
+    assert.equal(await page.locator('.studio-shell').count(), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+    console.log(width + 'px shot prompts, correct target, refresh and conflict recovery passed');
+  } finally {
+    await page.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_PATH || undefined});
+  try {
+    const results = await Promise.allSettled([check(browser, 1366), check(browser, 390)]);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -18,11 +18,38 @@ let disposePreview = () => {};
 let pollTimer;
 
 export function openCreationFlow({ project = null, example = false, showBrief = false } = {}) {
-  state.creationFlow = {
+  const flow = state.creationFlow = {
     project: example ? loadExample() : project, example, showBrief, kind: 'script',
     selected: null, edit: false, busy: '', error: '', success: '', sent: '', field: null, productIds: [],
+    revisionDrafts: new Map(), viewedShots: new Map(), targetId: null, shotId: null, promptEdit: null,
   };
+  const records = flow.project?.records || [];
+  let remembered;
+  if (project && !example) {
+    try { remembered = JSON.parse(sessionStorage.getItem('director-target-' + project.id)); } catch { /* The latest artifact is available. */ }
+  }
+  const restored = remembered && records.find(item => item.id === remembered.id && item === latest(flow, item.kind));
+  const current = restored || records.findLast(item => item === latest(flow, item.kind));
+  if (current) {
+    setTarget(flow, current.kind, current, restored ? remembered : {});
+    if (restored) flow.selected = restored.id;
+    if (flow.shotId) flow.viewedShots.set(current.id, flow.shotId);
+  }
   state.stage = 'chat';
+}
+
+function setTarget(flow, kind, record, {field = null, shotId = null} = {}) {
+  flow.kind = kind;
+  flow.targetId = record?.id ?? null;
+  flow.field = kind === 'text' && Object.hasOwn(copyFields, field) ? field : null;
+  flow.shotId = kind === 'storyboard' && record?.result?.shots.some(shot => shot.id === shotId) ? shotId : null;
+  if (flow.project && !flow.example) {
+    try {
+      sessionStorage.setItem('director-target-' + flow.project.id, JSON.stringify({
+        id: flow.targetId, field: flow.field, shotId: flow.shotId,
+      }));
+    } catch { /* Editing remains available without storage. */ }
+  }
 }
 
 function saveFlow(flow, project) {
@@ -31,8 +58,9 @@ function saveFlow(flow, project) {
 }
 
 function latest(flow, kind) {
-  return flow.project?.records?.findLast(item => item.status === 'ready' && item.kind === kind &&
-    (kind === 'script' || item.source_script_id === flow.project.confirmed_script_id));
+  return flow.project?.records?.filter(item => item.status === 'ready' && item.kind === kind &&
+    (kind === 'script' || item.source_script_id === flow.project.confirmed_script_id))
+    .reduce((newest, item) => (item.result.version ?? 0) >= (newest?.result.version ?? 0) ? item : newest, undefined);
 }
 
 function updateInput(text) {
@@ -41,13 +69,13 @@ function updateInput(text) {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-async function act(flow, message, renderAll, work) {
+async function act(flow, message, renderAll, work, keepPosition = false) {
   if (flow.busy || flow.generation?.checkUntil || flow.project?.records?.some(item => item.status === 'generating')) return;
   flow.busy = message;
   flow.error = flow.success = '';
   renderAll();
   const scroller = document.getElementById('chatScroll');
-  scroller.scrollTop = scroller.scrollHeight;
+  if (!keepPosition) scroller.scrollTop = scroller.scrollHeight;
   try {
     await work();
   } catch (error) {
@@ -60,7 +88,7 @@ async function act(flow, message, renderAll, work) {
     flow.busy = flow.sent = '';
     if (state.creationFlow === flow) {
       renderAll();
-      scroller.scrollTop = scroller.scrollHeight;
+      if (!keepPosition) scroller.scrollTop = scroller.scrollHeight;
     }
   }
 }
@@ -78,12 +106,14 @@ async function getWorkspace() {
 
 function resolveGeneration(flow, record, renderAll) {
   if (!record || record.status === 'generating') return;
+  const modifiedShot = flow.generation?.payload?.shot_id || flow.shotId;
   flow.generation = null;
   if (record.status === 'ready') {
     flow.error = '';
     flow.success = flow.example ? '示例进度已保存' : '已保存在云端';
     if (record.kind !== 'script') flow.selected = record.id;
-    flow.field = null;
+    setTarget(flow, record.kind, record, {shotId: modifiedShot});
+    if (flow.shotId) flow.viewedShots.set(record.id, flow.shotId);
     updateInput('');
   } else if (record.status === 'stale') flow.error = '生成期间项目有更新，可以打开这次的草稿对比。';
   renderAll();
@@ -128,7 +158,7 @@ async function generate(flow, kind, instruction, renderAll, original) {
   await act(flow, '导演正在生成' + kinds[kind] + '…', renderAll, async () => {
     if (flow.example) {
       await new Promise(resolve => setTimeout(resolve, 400));
-      saveFlow(flow, generateExample(flow.project, kind, instruction, flow.field));
+      saveFlow(flow, generateExample(flow.project, kind, instruction, flow.field, flow.shotId));
       resolveGeneration(flow, latest(flow, kind), renderAll);
       return;
     }
@@ -151,11 +181,14 @@ async function generate(flow, kind, instruction, renderAll, original) {
       updateInput('');
       renderAll();
     }
-    const fingerprint = JSON.stringify([kind, instruction, flow.field, flow.productIds]);
+    const fingerprint = JSON.stringify([kind, instruction, flow.field, flow.productIds, flow.targetId, flow.shotId]);
     const key = original?.request_key || (flow.generation?.fingerprint === fingerprint ? flow.generation.key : crypto.randomUUID());
     const id = flow.project.id;
     const payload = original || {kind, instruction, expected_revision: flow.project.revision, request_key: key, product_ids: flow.productIds};
     if (!original && flow.field) payload.field = flow.field;
+    if (!original && flow.targetId) payload.base_artifact_id = flow.targetId;
+    if (!original && flow.shotId) payload.shot_id = flow.shotId;
+    if (!original && kind !== 'script' && flow.project.confirmed_script_id) payload.source_script_id = flow.project.confirmed_script_id;
     flow.generation = {fingerprint, key, payload};
     flow.statusUnavailable = false;
     let fresh;
@@ -189,24 +222,43 @@ function confirm(flow, record, renderAll) {
       saveFlow(flow, await creation.confirm(project.id, record.id, {expected_revision: project.revision}));
     }
     flow.success = '已保存';
-    flow.kind = record.kind;
+    setTarget(flow, record.kind, latest(flow, record.kind));
   });
 }
 
-function revise(flow, record, payload, renderAll) {
+function draftKey(record, shotId) {
+  return shotId ? record.id + '/' + shotId : record.id;
+}
+
+function revise(flow, record, payload, renderAll, allowRebase = false) {
+  const draftId = draftKey(record, payload.shot_prompts?.shot_id);
+  const base = flow.revisionDrafts.get(draftId) || {revision: flow.project.revision, payload};
+  const expectedRevision = allowRebase ? flow.project.revision : base.revision;
+  let target = record;
+  if (allowRebase && payload.shot_prompts) target = latest(flow, 'storyboard') || record;
+  const key = base.key && base.submission === JSON.stringify([target.id, expectedRevision, payload])
+    ? base.key : crypto.randomUUID();
+  flow.revisionDrafts.set(draftId, {...base, payload, key, submission: JSON.stringify([target.id, expectedRevision, payload])});
   return act(flow, '正在保存修改…', renderAll, async () => {
     const project = flow.project;
     if (flow.example) {
-      saveFlow(flow, appendExample(project, record.kind, payload.text ||
-        {...sampleScript(record), question: '', options: [], segments: payload.segments}));
+      const result = payload.shot_prompts ? {...target.result, message: '已保存这一镜的提示词草稿。',
+        shots: target.result.shots.map(shot => shot.id === payload.shot_prompts.shot_id ?
+          {...shot, image_prompt: payload.shot_prompts.image_prompt, video_prompt: payload.shot_prompts.video_prompt} : shot)} :
+        payload.text || {...sampleScript(record), question: '', options: [], segments: payload.segments};
+      saveFlow(flow, appendExample(project, record.kind, result));
     } else {
-      saveFlow(flow, await creation.revise(project.id, record.id, {...payload, request_key: crypto.randomUUID(),
-        expected_revision: project.revision}));
+      saveFlow(flow, await creation.revise(project.id, target.id, {...payload, request_key: key, expected_revision: expectedRevision}));
     }
-    flow.selected = latest(flow, record.kind)?.id;
+    flow.revisionDrafts.delete(draftId);
+    const saved = latest(flow, record.kind);
+    flow.selected = saved?.id;
+    setTarget(flow, record.kind, saved, {shotId: payload.shot_prompts?.shot_id});
+    if (flow.shotId) flow.viewedShots.set(saved.id, flow.shotId);
     flow.edit = false;
+    flow.promptEdit = null;
     flow.success = '已保存';
-  });
+  }, true);
 }
 
 function showBrief(flow, renderAll, editable) {
@@ -225,7 +277,7 @@ function showBrief(flow, renderAll, editable) {
   const title = field('项目名称', project.title, {max: 120});
   title.control.required = true;
   const fields = Object.entries(briefFields).map(([key, label]) => [key, field(label, project.brief[key],
-    {number: key === 'duration', max: key === 'duration' ? 120 : 240})]);
+    {number: key === 'duration', max: key === 'duration' ? 120 : key === 'constraints' ? 2000 : 240, rows: key === 'constraints' ? 2 : 0})]);
   const save = node('button', '保存简报', 'studio-button studio-primary voice-orb');
   save.disabled = Boolean(flow.busy);
   form.append(title.group, ...fields.map(([, value]) => value.group), save);
@@ -243,11 +295,41 @@ function showBrief(flow, renderAll, editable) {
   return brief;
 }
 
+function editConflict(flow, record, draft, renderAll) {
+  const block = node('section', '', 'studio-segment studio-edit-form');
+  block.append(node('p', '云端已有更新。下方表单保留了你的修改，可先查看云端内容。'));
+  const current = latest(flow, record.kind);
+  if (current) {
+    const saved = node('details');
+    saved.append(node('summary', '查看云端' + kinds[record.kind] + ' v' + current.result.version));
+    if (record.kind === 'script') {
+      for (const segment of current.result.segments) {
+        saved.append(node('p', [segment.label, segment.voiceover, segment.subtitle, segment.visual].filter(Boolean).join(' · ')));
+      }
+    } else if (record.kind === 'text') {
+      for (const [key, label] of Object.entries(copyFields)) saved.append(node('p', label + ' · ' + current.result[key]));
+    } else {
+      const shot = current.result.shots.find(item => item.id === draft.payload?.shot_prompts?.shot_id);
+      if (shot) saved.append(node('p', '关键帧 · ' + (shot.image_prompt || shot.prompt)),
+        node('p', '视频 · ' + (shot.video_prompt || shot.prompt)));
+    }
+    block.append(saved);
+  }
+  if (draft.payload && (record.kind !== 'storyboard' || (current && current.source_script_id === record.source_script_id &&
+      current.result.shots.some(shot => shot.id === draft.payload.shot_prompts?.shot_id)))) {
+    block.append(button('用我的修改另存草稿', () => void revise(flow, record, draft.payload, renderAll, true)));
+  }
+  return block;
+}
+
 export function renderCreationFlow(stream, renderAll) {
   disposePreview();
   disposePreview = () => {};
   clearTimeout(pollTimer);
   const flow = state.creationFlow;
+  const composerTarget = document.getElementById('chatCreationTarget');
+  composerTarget.hidden = !flow;
+  composerTarget.replaceChildren();
   if (!flow) {
     if (stream.classList.contains('inline-creation')) {
       const input = document.getElementById('chatInput');
@@ -265,15 +347,21 @@ export function renderCreationFlow(stream, renderAll) {
   const editable = flow.example || writers.has(project?.role);
   const canGenerate = flow.example || creators.has(project?.role);
   const stageUrl = stage => projectUrl(project.id) + '&stage=' + stage;
+  const openArtifact = item => {
+    flow.selected = item.id;
+    flow.edit = false;
+    flow.promptEdit = null;
+    if (item === latest(flow, item.kind)) setTarget(flow, item.kind, item);
+    renderAll();
+    document.getElementById('inline-creation-detail')?.scrollIntoView({block: 'nearest'});
+  };
   const choose = kind => {
-    flow.kind = kind;
-    flow.field = null;
     const draft = latest(flow, kind);
-    if (draft) {
-      flow.selected = draft.id;
-      flow.edit = false;
-      renderAll();
-    } else void generate(flow, kind, '', renderAll);
+    if (draft && !draft.result.question) openArtifact(draft);
+    else {
+      setTarget(flow, kind, draft);
+      void generate(flow, kind, '', renderAll);
+    }
   };
   const copy = async value => {
     try {
@@ -291,6 +379,10 @@ export function renderCreationFlow(stream, renderAll) {
   intro.append(node('h1', project?.title || '今天想拍什么？', 'font-serif text-2xl'));
   const actions = node('div', '', 'studio-actions');
   actions.append(link('我的项目', '/projects'));
+  for (const [kind, label] of Object.entries({script: '当前剧本', storyboard: '逐镜提示词', text: '当前文字稿'})) {
+    const artifact = latest(flow, kind);
+    if (artifact && !artifact.result.question) actions.append(button(label, () => openArtifact(artifact)));
+  }
   if (project?.storyboard && !flow.example) {
     actions.append(link('编辑分镜', stageUrl('editor')), link('制作视频', stageUrl('production')));
   }
@@ -362,8 +454,12 @@ export function renderCreationFlow(stream, renderAll) {
         if (item === history.at(-1) && idle && canGenerate) {
           const retry = node('div', '', 'studio-actions');
           retry.append(button('重试生成' + kinds[item.kind], () => {
-            flow.field = item.field || null;
-            void generate(flow, item.kind, item.instruction, renderAll);
+            const payload = {kind: item.kind, instruction: item.instruction, expected_revision: project.revision,
+              request_key: crypto.randomUUID(), product_ids: item.product_ids || []};
+            for (const key of ['field', 'base_artifact_id', 'source_script_id', 'shot_id']) {
+              if (item[key]) payload[key] = item[key];
+            }
+            void generate(flow, item.kind, item.instruction, renderAll, payload);
           }));
           failure.append(retry);
         }
@@ -389,31 +485,71 @@ export function renderCreationFlow(stream, renderAll) {
       const confirmItem = () => void confirm(flow, item, renderAll);
       const card = artifactCard(item, {sample: flow.example, changes, approved, canConfirm: allowed,
         confirm: confirmItem, open: () => {
-          flow.selected = flow.selected === item.id ? null : item.id;
-          flow.edit = false;
-          renderAll();
-          document.getElementById('inline-creation-detail')?.scrollIntoView({block: 'nearest'});
+          if (flow.selected !== item.id) openArtifact(item);
+          else {
+            flow.selected = flow.promptEdit = null;
+            flow.edit = false;
+            renderAll();
+          }
         }});
       stream.append(card);
       if (flow.selected !== item.id) continue;
+      const current = item === latest(flow, item.kind);
+      const editing = flow.edit || Boolean(flow.promptEdit);
+      const draftId = draftKey(item, flow.promptEdit);
+      const savedDraft = flow.revisionDrafts.get(draftId);
+      const draftChanged = payload => {
+        const existing = flow.revisionDrafts.get(draftId) || {revision: project.revision};
+        flow.revisionDrafts.set(draftId, {...existing, payload});
+      };
       const settings = {edit: flow.edit, editable: editable && idle && item.status === 'ready' ? () => {
+        if (!flow.revisionDrafts.has(item.id)) flow.revisionDrafts.set(item.id, {revision: project.revision});
         flow.edit = true;
         renderAll();
       } : null, cancel: () => {
+        flow.revisionDrafts.delete(draftId);
         flow.edit = false;
+        flow.promptEdit = null;
         renderAll();
-      }, save: payload => void revise(flow, item, payload, renderAll), confirm: confirmItem, canConfirm: allowed, copy};
+      }, draft: savedDraft?.payload, draftChanged,
+      save: payload => void revise(flow, item, payload, renderAll), confirm: confirmItem, canConfirm: allowed, copy};
       const detail = node('div', '', 'milk-card studio-inline-detail');
       detail.id = 'inline-creation-detail';
-      if (item.kind === 'script') detail.append(scriptPanel(item, settings));
+      const sourceScript = project.records.find(saved => saved.id === item.source_script_id);
+      if (sourceScript?.result?.version) detail.append(node('p', '来自剧本 v' + sourceScript.result.version, 'studio-subtle'));
+      if (!current && !editing) detail.append(node('p', '正在查看历史版本。', 'studio-subtle'));
+      if (editing && savedDraft && savedDraft.revision !== project.revision) {
+        detail.append(editConflict(flow, item, savedDraft, renderAll));
+      }
+      if (item.kind === 'script') {
+        const board = history.filter(entry => entry.kind === 'storyboard' && entry.source_script_id === item.id && entry.status === 'ready')
+          .sort((a, b) => (b.result.version || 0) - (a.result.version || 0))[0];
+        const storyboard = board ? {label: '查看逐镜提示词', open: () => openArtifact(board)} :
+          approved && idle && canGenerate ? {label: '生成分镜和提示词', open: () => choose('storyboard')} : null;
+        detail.append(scriptPanel(item, {...settings, storyboard}));
+      }
       else if (item.kind === 'text') detail.append(textPanel(item, {...settings, showStoryboard: () => choose('storyboard'),
-        rewrite: idle && canGenerate && item === latest(flow, 'text') ? key => {
-          flow.kind = 'text';
-          flow.field = key;
+        rewrite: idle && canGenerate && current ? key => {
+          setTarget(flow, 'text', item, {field: key});
           renderAll();
           document.getElementById('chatInput').focus();
         } : null}));
-      else detail.append(storyboardPanel(item, {...settings, changes, sample: flow.example,
+      else detail.append(storyboardPanel(item, {...settings, changes, sample: flow.example, editShot: flow.promptEdit,
+        viewedShot: flow.viewedShots.get(item.id), viewShot: id => { flow.viewedShots.set(item.id, id); },
+        editPrompts: editable && idle && current ? id => {
+          const shotDraft = draftKey(item, id);
+          if (!flow.revisionDrafts.has(shotDraft)) {
+            flow.revisionDrafts.set(shotDraft, {revision: project.revision});
+          }
+          flow.promptEdit = id;
+          renderAll();
+          document.getElementById('inline-creation-detail')?.scrollIntoView({block: 'nearest'});
+        } : null,
+        askDirector: canGenerate && idle && current ? id => {
+          setTarget(flow, 'storyboard', item, {shotId: id});
+          renderAll();
+          document.getElementById('chatInput').focus();
+        } : null,
         production: approved && project.storyboard && !flow.example ? stageUrl('production') : null,
         onDispose: dispose => { disposePreview = dispose; }}));
       stream.append(detail);
@@ -428,8 +564,7 @@ export function renderCreationFlow(stream, renderAll) {
         choices.append(control);
       }
       if (idle && canGenerate) choices.append(button('继续修改剧本', () => {
-        flow.kind = 'script';
-        flow.field = null;
+        setTarget(flow, 'script', latest(flow, 'script'));
         renderAll();
         document.getElementById('chatInput').focus();
       }));
@@ -441,7 +576,16 @@ export function renderCreationFlow(stream, renderAll) {
   }
   const input = document.getElementById('chatInput');
   input.disabled = !idle || (Boolean(project) && !canGenerate);
-  input.placeholder = flow.field ? '说说想怎么改「' + copyFields[flow.field] + '」' :
+  const target = project?.records?.find(item => item.id === flow.targetId);
+  const targetVersion = target?.result?.version;
+  const targetShot = target?.result?.shots?.findIndex(shot => shot.id === flow.shotId);
+  const targetLabel = targetShot >= 0 ? '第 ' + (targetShot + 1) + ' 镜' : copyFields[flow.field] || kinds[flow.kind];
+  composerTarget.append(node('span', target ? '当前修改：' + targetLabel + (targetVersion ? ' · v' + targetVersion : '') : '当前任务：' + kinds[flow.kind]));
+  if (idle && target && target !== latest(flow, flow.kind)) {
+    composerTarget.append(button('打开最新版本', () => choose(flow.kind)));
+    input.disabled = true;
+  }
+  input.placeholder = flow.shotId || flow.field ? '说说想怎么改「' + targetLabel + '」' :
     project?.records?.length ? '说说想怎么改' + kinds[flow.kind] + '…' : '今天想拍什么？';
   document.getElementById('btnSendChat').disabled = input.disabled;
   const sent = flow.sent || (generation?.uncertain ? generation.payload.instruction : '');

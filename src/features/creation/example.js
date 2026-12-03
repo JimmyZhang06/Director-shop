@@ -5,7 +5,8 @@ const exampleKey = 'director-creation-example';
 const preset = PRESETS.cafe;
 const assetKeys = new Map(Object.entries(ASSETS).map(([id, url]) => [url, id]));
 const sampleShots = preset.shots.map(({id, role, duration, shotSize, cameraMotion, transition, lighting, script, prompt, image, altImage}) => ({
-  id, role, duration, shotSize, cameraMotion, transition, lighting, script, prompt, image: assetKeys.get(image), altImage: assetKeys.get(altImage),
+  id, role, duration, shotSize, cameraMotion, transition, lighting, script, prompt, image_prompt: prompt,
+  video_prompt: cameraMotion + '，让主体保持清晰，延续' + lighting + '的光线。', image: assetKeys.get(image), altImage: assetKeys.get(altImage),
 }));
 
 function initialExample() {
@@ -13,7 +14,8 @@ function initialExample() {
   const script = {
     message: '我把清晨开店的想法整理成了一份口播剧本。', brief, question: '', options: [],
     segments: sampleShots.map((shot, index) => ({label: index === 0 ? '开场' : index === sampleShots.length - 1 ? '结尾' : shot.role,
-      duration: shot.duration, voiceover: shot.script, subtitle: index === 0 ? '清晨第一杯手冲' : ''})),
+      duration: shot.duration, voiceover: shot.script, subtitle: index === 0 ? '清晨第一杯手冲' : '',
+      visual: [shot.role, shot.shotSize, shot.lighting].join('，')})),
   };
   return {
     id: 'example', title: '清晨第一杯手冲', role: 'workspace_owner', revision: 1, preset: 'cafe',
@@ -48,7 +50,7 @@ export function appendExample(project, kind, result, instruction = '') {
   }]};
 }
 
-export function generateExample(project, kind, instruction = '', field) {
+export function generateExample(project, kind, instruction = '', field, shotId) {
   const script = project.records.find(item => item.id === project.confirmed_script_id) ||
     project.records.findLast(item => item.kind === 'script');
   const segments = script.result.segments;
@@ -75,6 +77,11 @@ export function generateExample(project, kind, instruction = '', field) {
     ...shot, script: segments[index]?.voiceover ?? shot.script, duration: Math.min(8, segments[index]?.duration ?? shot.duration),
   })));
   const change = instruction.match(/第\s*(\d+)\s*镜.*?([2-8])\s*秒/);
-  if (change && shots[Number(change[1]) - 1]) shots[Number(change[1]) - 1].duration = Number(change[2]);
+  if (shotId) {
+    const shot = shots.find(item => item.id === shotId);
+    const seconds = instruction.match(/改成\s*([2-8])\s*秒/);
+    if (shot && seconds) shot.duration = Number(seconds[1]);
+    else if (shot && instruction) shot.video_prompt = instruction;
+  } else if (change && shots[Number(change[1]) - 1]) shots[Number(change[1]) - 1].duration = Number(change[2]);
   return appendExample(project, kind, {message: '示例分镜可以逐镜查看，点应用后保存进度。', shots}, instruction);
 }

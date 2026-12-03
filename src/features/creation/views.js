@@ -3,7 +3,8 @@ import { markdownHtml } from '../../shared/conversation.js';
 
 export const kinds = {script: '剧本', storyboard: '分镜', text: '文字稿'};
 export const copyFields = {voiceover: '口播', subtitles: '字幕', title: '发布标题', caption: '发布配文'};
-export const briefFields = {subject: '拍摄对象', goal: '创作目标', platform: '发布平台', tone: '语气', duration: '目标时长'};
+export const briefFields = {subject: '拍摄对象', goal: '创作目标', platform: '发布平台', tone: '语气',
+  duration: '目标时长', constraints: '持续遵守的要求'};
 
 export function node(tag, text = '', className = '') {
   const element = document.createElement(tag);
@@ -78,6 +79,8 @@ export function storyboardChanges(before, after) {
       if (original.shot.script !== shot.script) parts.push('口播更新');
       if (original.shot.cameraMotion !== shot.cameraMotion) parts.push('运镜更新');
       if (original.shot.prompt !== shot.prompt) parts.push('画面更新');
+      if (original.shot.image_prompt !== shot.image_prompt) parts.push('关键帧提示词更新');
+      if (original.shot.video_prompt !== shot.video_prompt) parts.push('视频提示词更新');
       if (original.index !== index) parts.push('顺序调整');
       if (parts.length) changes.push('第 ' + (index + 1) + ' 镜 · ' + parts.join('，'));
     }
@@ -152,17 +155,33 @@ function editActions(label, cancel) {
   return actions;
 }
 
-export function scriptPanel(record, {editable, save, edit, cancel, confirm, canConfirm, copy}) {
+function bindEdit(form, read, draftChanged, save) {
+  form.addEventListener('input', () => draftChanged(read()));
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    save(read());
+  });
+}
+
+function labeledMarkdown(label, value) {
+  const section = node('div', '', 'studio-labeled-copy');
+  section.append(node('strong', label), value ? markdown(value) : node('p', '未填写', 'studio-subtle'));
+  return section;
+}
+
+export function scriptPanel(record, {editable, save, edit, cancel, draft, draftChanged, confirm, canConfirm, copy, storyboard}) {
   const body = node('section', '', 'studio-detail');
   const actions = node('div', '', 'studio-actions');
   const segments = record.result.segments;
   const form = node('form', '', 'studio-edit-form');
   if (edit) {
-    const inputs = segments.map((item, index) => {
+    const inputs = (draft?.segments || segments).map((item, index) => {
       const group = node('fieldset', '', 'studio-segment');
       group.append(node('legend', '第 ' + (index + 1) + ' 段'));
       const fields = {label: field('段落名', item.label), duration: field('时长（秒）', item.duration, {number: true, max: 30}),
-        voiceover: field('口播原文', item.voiceover, {rows: 3, max: 2000}), subtitle: field('屏幕字幕', item.subtitle, {rows: 2, max: 2000})};
+        voiceover: field('口播原文', item.voiceover, {rows: 3, max: 2000}),
+        subtitle: field('屏幕字幕', item.subtitle, {rows: 2, max: 2000}),
+        visual: field('拍摄画面', item.visual, {rows: 2, max: 2000})};
       fields.duration.control.min = '2';
       fields.duration.control.required = fields.voiceover.control.required = true;
       group.append(...Object.values(fields).map(({group}) => group));
@@ -170,37 +189,39 @@ export function scriptPanel(record, {editable, save, edit, cancel, confirm, canC
       return fields;
     });
     form.append(editActions('保存剧本修改', cancel));
-    form.addEventListener('submit', event => {
-      event.preventDefault();
-      save({segments: inputs.map(fields => ({label: fields.label.control.value, duration: Number(fields.duration.control.value),
-        voiceover: fields.voiceover.control.value, subtitle: fields.subtitle.control.value}))});
-    });
+    bindEdit(form, () => ({segments: inputs.map(fields => ({
+      ...Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, value.control.value])),
+      duration: Number(fields.duration.control.value),
+    }))}), draftChanged, save);
     body.append(form);
     return body;
   }
   let offset = 0;
-  for (const item of segments) {
+  for (const [index, item] of segments.entries()) {
     const segment = node('article', '', 'studio-segment');
     segment.append(node('span', time(offset) + ' – ' + time(offset + item.duration), 'studio-time'),
-      node('h3', item.label), markdown(item.voiceover));
-    if (item.subtitle) segment.append(markdown('字幕 · ' + item.subtitle, 'studio-subtle'));
+      node('h3', '第 ' + (index + 1) + ' 段 · ' + item.label),
+      labeledMarkdown('口播', item.voiceover), labeledMarkdown('字幕', item.subtitle),
+      labeledMarkdown('拍摄画面', item.visual));
     offset += item.duration;
     body.append(segment);
   }
   actions.append(button('复制口播', () => copy(segments.map(item => item.voiceover).join('\n'))));
   if (editable) actions.append(button('修改剧本', editable));
   if (canConfirm) actions.append(button('确认剧本', confirm, true));
+  if (storyboard) actions.append(button(storyboard.label, storyboard.open));
   body.append(actions);
+  if (!storyboard && canConfirm) body.append(node('p', '确认剧本后，可以生成分镜并查看每镜的提示词。', 'studio-subtle'));
   return body;
 }
 
-export function textPanel(record, {edit, editable, save, cancel, copy, rewrite, showStoryboard}) {
+export function textPanel(record, {edit, editable, save, cancel, draft, draftChanged, copy, rewrite, showStoryboard}) {
   const body = node('section', '', 'studio-detail');
   const form = node('form', '', 'studio-edit-form');
   const inputs = {};
   for (const [key, label] of Object.entries(copyFields)) {
     if (edit) {
-      const entry = field(label, record.result[key], {rows: key === 'title' ? 1 : 3, max: key === 'title' ? 240 : 2000});
+      const entry = field(label, draft?.text?.[key] ?? record.result[key], {rows: key === 'title' ? 1 : 3, max: key === 'title' ? 240 : 2000});
       inputs[key] = entry.control;
       form.append(entry.group);
     } else {
@@ -216,10 +237,8 @@ export function textPanel(record, {edit, editable, save, cancel, copy, rewrite, 
   }
   if (edit) {
     form.append(editActions('保存文字稿', cancel));
-    form.addEventListener('submit', event => {
-      event.preventDefault();
-      save({text: {message: '已保存你的文字修改。', ...Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value]))}});
-    });
+    bindEdit(form, () => ({text: {message: '已保存你的文字修改。',
+      ...Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value]))}}), draftChanged, save);
     body.append(form);
   } else {
     const actions = node('div', '', 'studio-actions');
@@ -231,11 +250,15 @@ export function textPanel(record, {edit, editable, save, cancel, copy, rewrite, 
   return body;
 }
 
-export function storyboardPanel(record, {sample, canConfirm, confirm, production, changes, onDispose}) {
+export function storyboardPanel(record, {
+  sample, canConfirm, confirm, production, changes, onDispose, viewedShot, viewShot, editShot,
+  editPrompts, askDirector, save, cancel, draft, draftChanged, copy,
+}) {
   const shots = record.result.shots;
   const body = node('section', '', 'studio-detail studio-storyboard');
   const preview = node('div', '', 'studio-preview');
   const timeline = node('div', '', 'studio-timeline');
+  const prompts = node('div', '', 'studio-shot-prompts');
   timeline.setAttribute('aria-label', '镜头时间轴');
   const actions = node('div', '', 'studio-actions');
   let current = 0;
@@ -251,6 +274,7 @@ export function storyboardPanel(record, {sample, canConfirm, confirm, production
     play.textContent = '暂停预览';
     advance();
   });
+  play.disabled = Boolean(editShot);
   const advance = () => {
     timer = setTimeout(() => {
       if (current + 1 >= shots.length) { stop(); return; }
@@ -267,6 +291,7 @@ export function storyboardPanel(record, {sample, canConfirm, confirm, production
   const frames = shots.map((shot, index) => {
     const frame = button('', () => { stop(); show(index); });
     frame.className = 'studio-frame';
+    frame.disabled = Boolean(editShot);
     frame.setAttribute('aria-label', '跳到第 ' + (index + 1) + ' 镜');
     frame.append(thumbnail(shot), node('span', '第 ' + (index + 1) + ' 镜 · ' + shot.duration + ' 秒'));
     timeline.append(frame);
@@ -276,20 +301,52 @@ export function storyboardPanel(record, {sample, canConfirm, confirm, production
     current = index;
     frames.forEach((frame, position) => frame.setAttribute('aria-current', position === index ? 'true' : 'false'));
     const shot = shots[index];
-    const copy = node('div', '', 'studio-preview-copy');
-    copy.append(node('span', time(offsets[index]) + ' – ' + time(offsets[index] + shot.duration), 'studio-time'),
+    viewShot(shot.id);
+    const summary = node('div', '', 'studio-preview-copy');
+    summary.append(node('span', time(offsets[index]) + ' – ' + time(offsets[index] + shot.duration), 'studio-time'),
       node('h3', '第 ' + (index + 1) + ' 镜 · ' + shot.role),
-      markdown(shot.image_prompt || shot.prompt || shot.lighting),
-      markdown(shot.script),
+      labeledMarkdown('拍摄内容', shot.prompt),
+      labeledMarkdown('口播', shot.script),
       node('p', [shot.shotSize, shot.cameraMotion, sample ? '示例素材' : '示意画面'].filter(Boolean).join(' · '), 'studio-subtle'));
-    preview.replaceChildren(thumbnail(shot, 'studio-preview-image'), copy);
+    preview.replaceChildren(thumbnail(shot, 'studio-preview-image'), summary);
+    prompts.replaceChildren();
+    if (editShot === shot.id) {
+      const form = node('form', '', 'studio-edit-form studio-segment');
+      const values = draft?.shot_prompts?.shot_id === shot.id ? draft.shot_prompts : shot;
+      const image = field('关键帧提示词', values.image_prompt, {rows: 3, max: 2500});
+      const video = field('视频提示词', values.video_prompt, {rows: 3, max: 2500});
+      form.append(node('h4', '第 ' + (index + 1) + ' 镜提示词'), image.group, video.group,
+        node('p', '留空时沿用拍摄内容。生成视频时还会附上景别、运镜和光线。', 'studio-subtle'),
+        editActions('保存提示词草稿', cancel));
+      bindEdit(form, () => ({shot_prompts: {shot_id: shot.id, image_prompt: image.control.value,
+        video_prompt: video.control.value}}), draftChanged, save);
+      prompts.append(form);
+      return;
+    }
+    const imagePrompt = shot.image_prompt || shot.prompt || [shot.role, shot.shotSize, shot.lighting].join(' ');
+    const videoPrompt = [shot.video_prompt || shot.prompt, shot.role, shot.shotSize, shot.cameraMotion, shot.lighting].filter(Boolean).join('\n');
+    const grid = node('div', '', 'studio-prompt-grid');
+    for (const [label, text, custom] of [
+      ['关键帧提示词', imagePrompt, shot.image_prompt], ['视频提示词', videoPrompt, shot.video_prompt],
+    ]) {
+      const section = node('section', '', 'studio-segment');
+      const heading = node('div', '', 'studio-artifact-top');
+      heading.append(node('h4', label), button('复制' + label, () => copy(text)));
+      section.append(heading, node('p', text, 'studio-prompt-text'));
+      if (!custom) section.append(node('p', '使用此镜头的默认描述', 'studio-subtle'));
+      grid.append(section);
+    }
+    const options = node('div', '', 'studio-actions');
+    if (editPrompts) options.append(button('编辑第 ' + (index + 1) + ' 镜提示词', () => editPrompts(shot.id)));
+    if (askDirector) options.append(button('用对话修改第 ' + (index + 1) + ' 镜', () => askDirector(shot.id)));
+    prompts.append(grid, options);
   }
-  show(0);
+  show(Math.max(0, shots.findIndex(shot => shot.id === (editShot || viewedShot))));
   onDispose(stop);
   actions.append(play);
-  if (canConfirm) actions.append(button(changes.length ? '应用修改' : '确认分镜', confirm, true));
-  if (production) actions.append(link('进入制作工作台', production, true));
-  body.append(preview, timeline, node('p', shots.length + ' 镜 · 总时长 ' + total(shots) + ' 秒', 'studio-subtle'), actions);
+  if (canConfirm && !editShot) actions.append(button(changes.length ? '应用修改' : '确认分镜', confirm, true));
+  if (production && !editShot) actions.append(link('进入制作工作台', production, true));
+  body.append(timeline, preview, prompts, node('p', shots.length + ' 镜 · 总时长 ' + total(shots) + ' 秒', 'studio-subtle'), actions);
   if (changes.length) {
     const list = node('ul', '', 'studio-changes');
     for (const change of changes) list.append(node('li', change));
