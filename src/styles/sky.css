@@ -1,31 +1,44 @@
-body:is([data-sky="dawn"], [data-sky="auto"]) .sky-backdrop,
-.startup-screen {
-  background:
+:root {
+  --sky-status-color: #b5d6f5;
+  --sky-bottom-color: #f4cca6;
+  --sky-gradient:
     radial-gradient(ellipse 85% 55% at 50% 0%, rgba(173, 212, 245, 0.72) 0%, transparent 65%),
     radial-gradient(ellipse 90% 55% at 50% 100%, rgba(247, 198, 152, 0.68) 0%, transparent 68%),
-    linear-gradient(180deg, #C9E1F6 0%, #E1EDF8 24%, #F4F3F1 50%, #F9E5D1 79%, #F4CCA6 100%);
+    linear-gradient(180deg, #C9E1F6 0%, #E1EDF8 24%, #F4F3F1 50%, #F9E5D1 79%, var(--sky-bottom-color) 100%);
+  background-color: var(--sky-bottom-color);
+  background-image: var(--sky-gradient);
+  background-repeat: no-repeat;
+  background-size: 100% 100vh;
+  background-size: 100% 100lvh;
 }
-body[data-sky="morning"] .sky-backdrop,
+:root[data-sky="morning"],
 [data-sky-layer="morning"] {
-  background:
+  --sky-status-color: #90bdf8;
+  --sky-bottom-color: #bdd6f6;
+  --sky-gradient:
     radial-gradient(ellipse 80% 50% at 50% 0%, rgba(132, 187, 248, 0.72) 0%, transparent 65%),
     radial-gradient(ellipse 85% 55% at 50% 100%, rgba(164, 199, 246, 0.65) 0%, transparent 70%),
-    linear-gradient(180deg, #9CC8F8 0%, #C0DCFA 32%, #E3EFFB 62%, #BDD6F6 100%);
+    linear-gradient(180deg, #9CC8F8 0%, #C0DCFA 32%, #E3EFFB 62%, var(--sky-bottom-color) 100%);
 }
-body[data-sky="afternoon"] .sky-backdrop,
+:root[data-sky="afternoon"],
 [data-sky-layer="afternoon"] {
-  background:
+  --sky-status-color: #b0b5d6;
+  --sky-bottom-color: #f5f1ec;
+  --sky-gradient:
     radial-gradient(ellipse 85% 50% at 15% 48%, rgba(242, 148, 108, 0.48) 0%, transparent 60%),
     radial-gradient(ellipse 85% 50% at 88% 46%, rgba(244, 155, 114, 0.48) 0%, transparent 60%),
-    linear-gradient(180deg, #B0B5D6 0%, #D8D1CE 28%, #F4C4AE 55%, #E7D4E0 80%, #F5F1EC 100%);
+    linear-gradient(180deg, #B0B5D6 0%, #D8D1CE 28%, #F4C4AE 55%, #E7D4E0 80%, var(--sky-bottom-color) 100%);
 }
-body[data-sky="evening"] .sky-backdrop,
+:root[data-sky="evening"],
 [data-sky-layer="evening"] {
-  background:
+  --sky-status-color: #8e8bd1;
+  --sky-bottom-color: #eef1f4;
+  --sky-gradient:
     radial-gradient(ellipse 85% 55% at 50% 15%, rgba(120, 122, 206, 0.58) 0%, transparent 68%),
-    linear-gradient(180deg, #9E94CE 0%, #7C8BD2 34%, #A9BEE8 68%, #EEF1F4 100%);
+    linear-gradient(180deg, #9E94CE 0%, #7C8BD2 34%, #A9BEE8 68%, var(--sky-bottom-color) 100%);
 }
 
+[data-sky-layer] { background: var(--sky-gradient); }
 
 body:has(.startup-screen) { margin: 0; }
 
@@ -54,8 +67,7 @@ body:has(.startup-screen) { margin: 0; }
 .startup-light[data-sky-layer="evening"] { animation-delay: 1.2s; }
 
 .startup-brand {
-  font: 1rem Georgia, serif;
-  letter-spacing: .24em;
+  border-radius: 0.75rem;
 }
 
 .startup-status {
@@ -86,12 +98,3 @@ body:has(.startup-screen) { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   .startup-light { animation: none; }
 }
-
-body {
-  --sky-status-color: #b5d6f5;
-  background-color: var(--sky-status-color);
-}
-
-body[data-sky="morning"] { --sky-status-color: #90bdf8; }
-body[data-sky="afternoon"] { --sky-status-color: #b0b5d6; }
-body[data-sky="evening"] { --sky-status-color: #8e8bd1; }

@@ -16,9 +16,11 @@ export function renderAll() {
 
   document.querySelectorAll('.stage-btn').forEach(btn => {
     const active = !state.activeBubble && btn.dataset.stage === state.stage;
-    btn.className = `stage-btn px-4 py-1.5 rounded-full text-xs transition-all ${
+    btn.className = `stage-btn rounded-full transition-colors ${
       active ? 'bg-ink-primary text-white font-medium shadow-sm' : 'text-ink-secondary hover:text-ink-primary'
     }`;
+    if (active) btn.setAttribute('aria-current', 'step');
+    else btn.removeAttribute('aria-current');
   });
 
   document.getElementById('heroShopTag').textContent = `MORNING STUDIO · ${state.shopName}`;

@@ -23,20 +23,24 @@ const board = {id: boardId, kind: 'storyboard', status: 'ready', source_script_i
   result: {version: 3, message: '分镜', shots: initialShots}};
 const types = {'.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.png':'image/png', '.jpg':'image/jpeg'};
 
-async function assertChatFits(page) {
-  const layout = await page.evaluate(() => {
+async function assertChatFits(page, scrollToEnd = false) {
+  const layout = await page.evaluate(scrollToEnd => {
     const scroll = document.getElementById('chatScroll');
     const composer = document.querySelector('.chat-composer');
-    scroll.scrollTop = scroll.scrollHeight;
+    if (scrollToEnd) scroll.scrollTop = scroll.scrollHeight;
     const content = scroll.getBoundingClientRect();
     const footer = composer.getBoundingClientRect();
     const last = document.querySelector('#chatStream > :last-child').getBoundingClientRect();
-    const viewport = window.visualViewport?.height ?? innerHeight;
+    const viewport = window.visualViewport;
+    const viewportTop = viewport?.offsetTop ?? 0;
+    const viewportBottom = viewportTop + (viewport?.height ?? innerHeight);
+    const shellTop = document.querySelector('.app-shell').getBoundingClientRect().top;
     return {contentBottom: content.bottom, composerTop: footer.top, composerBottom: footer.bottom,
-      lastTop: last.top, lastBottom: last.bottom, contentTop: content.top, viewport};
-  });
+      lastTop: last.top, lastBottom: last.bottom, contentTop: content.top, shellTop, viewportTop, viewportBottom};
+  }, scrollToEnd);
   assert.ok(layout.contentBottom <= layout.composerTop + 1, 'Composer must have its own space');
-  assert.ok(layout.composerBottom <= layout.viewport + 1, 'Composer must fit above the keyboard');
+  assert.ok(Math.abs(layout.shellTop - layout.viewportTop) <= 1, 'Shell must follow the visible viewport top');
+  assert.ok(Math.abs(layout.composerBottom - layout.viewportBottom) <= 1, 'Composer must meet the visible viewport bottom');
   assert.ok(layout.lastTop >= layout.contentTop - 1 && layout.lastBottom <= layout.contentBottom + 1,
     'The final controls must be fully visible at the end of the scroll');
 }
@@ -134,19 +138,40 @@ async function check(browser, width) {
     await page.reload();
     await target.getByText('当前修改：第 2 镜 · v3', {exact: true}).waitFor();
     const composer = page.getByRole('textbox', {name: '导演聊天输入'});
-    await assertChatFits(page);
+    await assertChatFits(page, true);
     if (width < 1024) {
+      // Browser controls can resize the viewport with no focused input.
+      const updateViewport = async (height, top, event) => {
+        await page.evaluate(({height, top, event}) => {
+          const viewport = window.visualViewport;
+          Object.defineProperty(viewport, 'height', {value: height, configurable: true});
+          Object.defineProperty(viewport, 'offsetTop', {value: top, configurable: true});
+          viewport.dispatchEvent(new Event(event));
+        }, {height, top, event});
+        await page.waitForFunction(({height, top}) => {
+          const {style} = document.querySelector('.app-shell');
+          return style.getPropertyValue('--mobile-height') === height + 'px' &&
+            style.getPropertyValue('--mobile-top') === top + 'px';
+        }, {height, top});
+      };
+      await updateViewport(780, 0, 'resize');
+      await assertChatFits(page);
       await composer.focus();
-      await page.evaluate(() => {
-        Object.defineProperty(window.visualViewport, 'height', {value: 510, configurable: true});
-        window.visualViewport.dispatchEvent(new Event('resize'));
-      });
+      await updateViewport(510, 0, 'resize');
       await page.locator('.app-shell[data-keyboard]').waitFor();
+      await updateViewport(510, 72, 'scroll');
+      await assertChatFits(page);
+      await composer.blur();
+      await updateViewport(780, 0, 'resize');
+      await page.locator('.app-shell[data-keyboard]').waitFor({state: 'detached'});
       await assertChatFits(page);
       await page.evaluate(() => {
         delete window.visualViewport.height;
+        delete window.visualViewport.offsetTop;
         window.visualViewport.dispatchEvent(new Event('resize'));
       });
+      await page.waitForFunction(() => document.querySelector('.app-shell').clientHeight === innerHeight);
+      await assertChatFits(page);
     }
     await composer.fill('将运镜改为水平横移');
     await composer.press('Enter');

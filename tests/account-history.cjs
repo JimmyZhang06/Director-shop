@@ -11,9 +11,29 @@ const viewer = {id: 'c385b5e8-708c-4fd2-ad6c-c5c53d6aecd5', name: '只读空间'
 const user = {id: '7b5da284-575f-4b03-8e92-a738a20401a2', email: 'owner@example.test', platform_role: 'platform_super_admin'};
 const existing = {id: '5ca1b7da-6a58-471f-8de6-6ee06a53bca7', title: '早餐短片', updated_at: '2026-11-30T12:00:00Z'};
 const created = {id: '40a00199-1050-4c77-b24a-cdf3cfc9d202', title: '周末新品'};
-const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg'};
+const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png'};
 const transcript = '给周末新品拍一条短片';
 const spokenQuestion = '你希望这条短片拍多长？';
+
+async function assertHeaderFits(page) {
+  const geometry = await page.locator('.app-header').evaluate(header => {
+    const controls = [...header.querySelectorAll('button, a')].filter(element => element.offsetWidth);
+    const rectangles = controls.map(element => element.getBoundingClientRect());
+    const colors = getComputedStyle(document.documentElement);
+    return {
+      logos: header.querySelectorAll('button img').length,
+      loaded: [...header.querySelectorAll('button img')].every(image => image.complete && image.naturalWidth),
+      fits: rectangles.every(({left, right, height, width}) =>
+        left >= 0 && right <= innerWidth && height >= 44 && width >= 43.9),
+      backdrop: colors.backgroundColor,
+      gradient: colors.backgroundImage.includes('linear-gradient'),
+      theme: document.querySelector('meta[name="theme-color"]').content
+    };
+  });
+  assert.deepEqual(geometry, {logos: 2, loaded: true, fits: true, backdrop: 'rgb(244, 204, 166)',
+    gradient: true, theme: '#f4cca6'});
+  assert.equal(await page.locator('.app-header').getByText('DIRECTOR').count(), 0);
+}
 
 async function check(browser, width) {
   const page = await browser.newPage({viewport: {width, height: 850}, permissions: ['microphone']});
@@ -142,6 +162,8 @@ async function check(browser, width) {
       return send({}, 404);
     });
     await page.goto(origin + '/');
+    await page.locator('.app-header img:visible').waitFor();
+    await assertHeaderFits(page);
     const history = page.getByRole('main', {name: '历史记录'});
     const historyEntry = page.getByRole('link', {name: '历史记录', exact: true});
     assert.equal(await page.getByRole('heading', {name: '历史记录', exact: true}).count(), 0);
@@ -253,6 +275,17 @@ async function check(browser, width) {
     assert.equal(await page.getByText('历史作品与参考片', {exact: true}).count(), 0);
     await page.goto(origin + '/');
     await page.getByRole('link', {name: '管理后台'}).waitFor();
+    await assertHeaderFits(page);
+    if (width < 1024) {
+      await page.setViewportSize({width: 320, height: 568});
+      await assertHeaderFits(page);
+      const tools = page.getByRole('button', {name: '快捷工具'});
+      await tools.click();
+      await page.locator('#floatingBubbleDock').waitFor();
+      await tools.press('Escape');
+      await page.locator('#floatingBubbleDock').waitFor({state: 'hidden'});
+      await page.setViewportSize({width, height: 850});
+    }
     await page.goto(origin + '/admin/email');
     await page.getByRole('button', {name: '连接 Outlook', exact: true}).waitFor();
     await page.goto(origin + '/');
