@@ -3,6 +3,13 @@ import { marked } from 'marked';
 
 export const homepageIdeaKey = 'director-homepage-idea';
 
+export function scrollChatToEnd(behavior = 'instant') {
+  if (!document.getElementById('stage-chat').clientHeight) return;
+  const scroller = matchMedia('(max-width: 1023px)').matches
+    ? document.scrollingElement : document.getElementById('chatScroll');
+  scroller.scrollTo({top: scroller.scrollHeight, behavior});
+}
+
 const markdownOptions = {breaks: true};
 const safeMarkup = {
   ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'a', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code',

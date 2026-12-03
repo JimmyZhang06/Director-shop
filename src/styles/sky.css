@@ -40,6 +40,16 @@
 
 [data-sky-layer] { background: var(--sky-gradient); }
 
+@media (max-width: 1023px) {
+  :root {
+    --sky-bottom-blend: linear-gradient(transparent 83%, var(--sky-bottom-color) 98%);
+    background-image: var(--sky-bottom-blend), var(--sky-gradient);
+    background-size: 100% var(--sky-paint-height, 100dvh);
+  }
+
+  [data-sky-layer] { background-image: var(--sky-bottom-blend), var(--sky-gradient); }
+}
+
 body:has(.startup-screen) { margin: 0; }
 
 .startup-screen {

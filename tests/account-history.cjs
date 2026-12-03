@@ -50,10 +50,25 @@ async function assertVoiceFits(dialog) {
 
 async function check(browser, width) {
   const page = await browser.newPage({viewport: {width, height: 850}, permissions: ['microphone']});
+  await page.addInitScript(() => {
+    const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async options => {
+      const stream = await getUserMedia(options);
+      window.testVoiceTrack = stream.getAudioTracks()[0];
+      return stream;
+    };
+    const createAnalyser = AudioContext.prototype.createAnalyser;
+    AudioContext.prototype.createAnalyser = function () {
+      const analyser = createAnalyser.call(this);
+      analyser.getFloatTimeDomainData = buffer => buffer.fill(window.testVoiceLevel || 0);
+      return analyser;
+    };
+  });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   let signedIn = false;
   let loginAttempts = 0;
+  let voiceReplies = 0;
   let sessionInterruptions = 1;
   let outlookSender = null;
   let smtpSettings = {configured: false, source: 'environment', host: '', port: 587, sender: '', username: null, password_set: false};
@@ -147,7 +162,8 @@ async function check(browser, width) {
       if (pathname.endsWith('/speech/synthesis')) {
         const data = request.postDataJSON();
         if (data.project_id !== created.id || data.text !== spokenQuestion) return send({}, 400);
-        const wav = Buffer.alloc(44 + 1600);
+        voiceReplies++;
+        const wav = Buffer.alloc(44 + 64000);
         wav.write('RIFF');
         wav.writeUInt32LE(wav.length - 8, 4);
         wav.write('WAVEfmt ', 8);
@@ -159,7 +175,7 @@ async function check(browser, width) {
         wav.writeUInt16LE(2, 32);
         wav.writeUInt16LE(16, 34);
         wav.write('data', 36);
-        wav.writeUInt32LE(1600, 40);
+        wav.writeUInt32LE(wav.length - 44, 40);
         return route.fulfill({body: wav, contentType: 'audio/wav'});
       }
       if (pathname.endsWith('/creation')) {
@@ -267,6 +283,32 @@ async function check(browser, width) {
     await page.locator('#btnOpenVoice').click();
     await voice.locator('.voice-glow').waitFor();
     await assertVoiceFits(voice);
+    await voice.getByText('正在聆听', {exact: true}).waitFor();
+    assert.equal(await voiceInput.count(), 0);
+    const backdrop = await voice.evaluate(element => [
+      getComputedStyle(document.documentElement).backgroundColor,
+      getComputedStyle(element, '::backdrop').backgroundColor,
+    ]);
+    assert.deepEqual(backdrop, ['rgb(203, 223, 255)', 'rgb(203, 223, 255)']);
+    const saySomething = async () => {
+      await page.evaluate(() => { window.testVoiceLevel = 0.2; });
+      await voice.getByText('正在听你说', {exact: true}).waitFor();
+      await page.waitForTimeout(250);
+      await page.evaluate(() => { window.testVoiceLevel = 0; });
+      await voice.getByText('导演正在说话', {exact: true}).waitFor();
+    };
+    await saySomething();
+    await voice.getByText(spokenQuestion, {exact: true}).waitFor();
+    await voice.getByText('正在聆听', {exact: true}).waitFor();
+    await saySomething();
+    await saySomething();
+    assert.equal(voiceReplies, 3);
+    await voice.getByRole('button', {name: '打断', exact: true}).click();
+    await voice.getByText('正在聆听', {exact: true}).waitFor();
+    await voice.getByRole('button', {name: '静音', exact: true}).click();
+    await voice.getByText('麦克风已静音', {exact: true}).waitFor();
+    assert.equal(await page.evaluate(() => window.testVoiceTrack.enabled), false);
+    await voice.getByRole('button', {name: '文字', exact: true}).click();
     await voiceInput.fill(transcript);
     if (width < 1024) {
       await page.evaluate(() => {
@@ -285,11 +327,11 @@ async function check(browser, width) {
       await page.locator('.app-shell[data-keyboard]').waitFor({state: 'detached'});
     }
     await voice.getByRole('button', {name: '发送给导演'}).click();
-    await voice.getByText(spokenQuestion, {exact: true}).waitFor();
-    await voice.getByRole('button', {name: '生成语音回复'}).click();
-    await voice.locator('audio').waitFor();
-    assert.match(await voice.locator('audio').getAttribute('src'), /^blob:/);
-    await voice.getByRole('button', {name: '关闭', exact: true}).click();
+    await voice.getByText('导演正在说话', {exact: true}).waitFor();
+    assert.equal(voiceReplies, 4);
+    await voice.getByRole('button', {name: '挂断', exact: true}).click();
+    await voice.waitFor({state: 'hidden'});
+    assert.equal(await page.evaluate(() => window.testVoiceTrack.readyState), 'ended');
     await page.goto(origin + '/account');
     await page.getByRole('heading', {name: '我的账号'}).waitFor();
     await page.getByText(user.id, {exact: true}).waitFor();

@@ -214,7 +214,7 @@ function renderCopilot() {
       <p class="whitespace-pre-line break-words">${escapeHtml(message.text)}</p>
     </article>
   `).join('');
-  el.scrollTop = el.scrollHeight;
+  if (!mobileEditor.matches) el.scrollTop = el.scrollHeight;
 }
 
 const mobileEditor = matchMedia('(max-width: 1023px)');
@@ -228,6 +228,7 @@ function placeShotHeading() {
 
 function initEditorNavigation() {
   const panes = document.getElementById('editorPanes');
+  const panels = [...panes.querySelectorAll('.editor-pane')];
   const preview = document.getElementById('editorPreview');
   const layout = panes.closest('.editor-layout');
   const mobile = mobileEditor;
@@ -245,16 +246,26 @@ function initEditorNavigation() {
   placeActions();
   mobile.addEventListener('change', placeActions);
   let activePane = 1;
+  let paneWidth;
 
   function scrollToPane(index, behavior = 'auto') {
     if (!mobile.matches || !panes.clientWidth) return;
     panes.scrollTo({ left: index * panes.clientWidth, behavior });
   }
 
+  function fitPane() {
+    if (!mobile.matches || !panes.clientWidth) return;
+    panes.style.setProperty('--editor-pane-height', `${panels[activePane].offsetHeight}px`);
+    if (paneWidth !== panes.clientWidth) {
+      paneWidth = panes.clientWidth;
+      scrollToPane(activePane);
+    }
+  }
+
   function selectShot(id) {
     if (!id || id === state.activeShotId) return;
     state.activeShotId = id;
-    document.getElementById('manualEditorBody').closest('.editor-parameters').scrollTop = 0;
+    if (!mobile.matches) document.getElementById('manualEditorBody').closest('.editor-parameters').scrollTop = 0;
     renderEditor();
   }
 
@@ -286,23 +297,23 @@ function initEditorNavigation() {
 
   panes.addEventListener('scroll', () => {
     if (!mobile.matches || !panes.clientWidth) return;
-    activePane = Math.round(panes.scrollLeft / panes.clientWidth);
-    if (activePane === 0) {
-      const stream = document.getElementById('copilotStream');
-      stream.scrollTop = stream.scrollHeight;
-    }
+    activePane = Math.max(0, Math.min(panels.length - 1, Math.round(panes.scrollLeft / panes.clientWidth)));
+    fitPane();
   }, { passive: true });
 
   if ('ResizeObserver' in window) {
-    new ResizeObserver(() => scrollToPane(activePane)).observe(panes);
+    const observer = new ResizeObserver(fitPane);
+    observer.observe(panes);
+    panels.forEach(panel => observer.observe(panel));
   } else {
-    window.addEventListener('resize', () => scrollToPane(activePane));
+    window.addEventListener('resize', fitPane);
   }
 
   let gesture;
   preview.addEventListener('touchstart', event => {
     gesture = null;
-    if (!mobile.matches || event.touches.length !== 1 || event.target.closest('button, select')) return;
+    if (!mobile.matches || event.touches.length !== 1 || !event.target.closest('.editor-preview-frame') ||
+        event.target.closest('button')) return;
     const touch = event.touches[0];
     gesture = { id: touch.identifier, x: touch.clientX, y: touch.clientY, axis: null };
   }, { passive: true });
@@ -376,6 +387,7 @@ export function initEditor(renderAll) {
     const res = applyDirectorInstruction(text);
     state.copilotMessages.push({ role: 'director', text: res.summary });
     renderEditor(true);
+    if (mobileEditor.matches) input.scrollIntoView({block: 'nearest'});
     showToast(`导演助手已更新 ${res.shot.code}`);
   }
   document.getElementById('btnSendCopilot').addEventListener('click', () => sendCopilot());

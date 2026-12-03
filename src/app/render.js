@@ -5,7 +5,16 @@ import { renderBubbleDockState } from '../features/panels/panels.js';
 import { renderProduction } from '../features/production/production.js';
 import { renderIcons } from '../shared/icons.js';
 
+const mobile = matchMedia('(max-width: 1023px)');
+const pageScroll = new Map();
+let visiblePage;
+
 export function renderAll() {
+  const page = state.activeBubble || state.stage;
+  const changed = page !== visiblePage;
+  if (mobile.matches && changed && visiblePage) pageScroll.set(visiblePage, window.scrollY);
+  visiblePage = page;
+
   renderBubbleDockState();
 
   ['chat', 'editor', 'production'].forEach(st => {
@@ -35,4 +44,5 @@ export function renderAll() {
   if (!state.activeBubble && state.stage === 'editor') renderEditor();
   if (!state.activeBubble && state.stage === 'production') renderProduction();
   renderIcons();
+  if (mobile.matches && changed) window.scrollTo({top: pageScroll.get(page) ?? 0, behavior: 'instant'});
 }

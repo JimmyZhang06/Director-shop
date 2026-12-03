@@ -532,6 +532,7 @@ input[type="range"]::-webkit-slider-thumb {
 
 @media (max-width: 1023px) {
   html, body {
+    overflow-x: clip;
     overscroll-behavior-y: none;
   }
 
@@ -573,8 +574,12 @@ input[type="range"]::-webkit-slider-thumb {
 
   .app-shell[data-keyboard] > #stage-chat { --composer-bottom-padding: 0.5rem; }
 
-  #stage-production {
+  .app-shell > :is(#stage-production, #stage-editor, .tool-page) {
     flex-direction: column;
+    margin-top: 0;
+    padding-top: 0.75rem;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 
   #stage-production > div {
@@ -641,9 +646,47 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 @media (max-width: 1023px) {
+  .sky-backdrop,
+  .sky-grain {
+    bottom: auto;
+    height: var(--sky-paint-height, 100dvh);
+  }
+
+  .sky-grain { mask-image: linear-gradient(#000 83%, transparent 98%); }
+
+  .chat-composer .composer-pill {
+    box-shadow: 0 4px 12px -8px rgba(36, 62, 101, 0.32);
+  }
+
+  .chat-composer .composer-pill:focus-within {
+    box-shadow: 0 4px 12px -8px rgba(36, 62, 101, 0.32), 0 0 0 2px rgba(89, 141, 210, 0.28);
+  }
+
   .app-shell {
-    top: var(--mobile-top, 0px);
-    height: var(--mobile-height, 100dvh);
+    height: auto;
+    min-height: var(--mobile-height, 100dvh);
+    overflow: visible;
+  }
+
+  .app-shell > .app-header {
+    position: sticky;
+    top: calc(var(--mobile-top, 0px) + env(safe-area-inset-top));
+    z-index: 12;
+  }
+
+  .app-shell[data-tools-open] > .app-header { z-index: 25; }
+
+  #stage-chat, #chatScroll, #stage-production, #stage-editor, .tool-page { overflow: visible; }
+
+  .app-shell:has(> #stage-chat:not(.hidden)) {
+    min-height: calc(var(--mobile-height, 100dvh) + var(--mobile-top, 0px) + var(--mobile-bottom, 0px));
+    padding-bottom: var(--mobile-bottom, 0px);
+  }
+
+  .chat-composer {
+    position: sticky;
+    bottom: var(--mobile-bottom, 0px);
+    z-index: 3;
   }
 
   #stage-production,
@@ -654,6 +697,15 @@ input[type="range"]::-webkit-slider-thumb {
   }
 
   #copilotInput { font-size: 1rem; }
+
+  #chatInput {
+    field-sizing: content;
+    min-height: calc(1lh + 1rem);
+  }
+
+  .app-shell[data-keyboard] #chatInput {
+    max-height: clamp(3rem, calc(var(--mobile-height, 100dvh) * 0.26), 6rem);
+  }
 
   .app-shell[data-keyboard] .chat-composer :is(.bubble-trigger, #btnQuickDictate),
   .app-shell[data-keyboard] .editor-chat .copilot-shortcuts {
@@ -775,12 +827,11 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 @media (max-width: 1023px) {
-  #stage-editor > .editor-layout {
-    height: 100%;
-  }
-
   .editor-panes {
     display: flex;
+    flex: none;
+    align-items: flex-start;
+    height: var(--editor-pane-height, auto);
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
@@ -806,7 +857,11 @@ input[type="range"]::-webkit-slider-thumb {
     padding-inline: 0.5rem;
   }
 
-  .editor-preview {
+  #copilotStream, .editor-parameters { overflow: visible; }
+
+  .editor-preview-frame {
+    flex: none;
+    height: clamp(12rem, 59dvh, 37rem);
     touch-action: pan-x pinch-zoom;
     user-select: none;
   }

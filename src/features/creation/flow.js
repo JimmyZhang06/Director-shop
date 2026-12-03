@@ -1,7 +1,7 @@
 import { state } from '../../app/state.js';
 import { auth } from '../../services/auth-api.js';
 import { creation } from '../../services/project-api.js';
-import { homepageIdeaKey, thinkingIndicator } from '../../shared/conversation.js';
+import { homepageIdeaKey, scrollChatToEnd, thinkingIndicator } from '../../shared/conversation.js';
 import { appendExample, generateExample, loadExample, sampleScript, saveExample } from './example.js';
 import {
   artifactCard, briefFields, button, copyFields, field, kinds, link, markdown, node, scriptChanges,
@@ -74,8 +74,7 @@ async function act(flow, message, renderAll, work, keepPosition = false) {
   flow.busy = message;
   flow.error = flow.success = '';
   renderAll();
-  const scroller = document.getElementById('chatScroll');
-  if (!keepPosition) scroller.scrollTop = scroller.scrollHeight;
+  if (!keepPosition) scrollChatToEnd();
   try {
     return await work();
   } catch (error) {
@@ -88,7 +87,7 @@ async function act(flow, message, renderAll, work, keepPosition = false) {
     flow.busy = flow.sent = '';
     if (state.creationFlow === flow) {
       renderAll();
-      if (!keepPosition) scroller.scrollTop = scroller.scrollHeight;
+      if (!keepPosition) scrollChatToEnd();
     }
   }
 }

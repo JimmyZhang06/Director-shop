@@ -6,16 +6,17 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = 'GET', body, timeout = 15000, responseType = 'json' } = {}) {
+export async function api(path, { method = 'GET', body, timeout = 15000, responseType = 'json', signal } = {}) {
   let response;
   const binary = body instanceof Blob;
+  const deadline = AbortSignal.timeout(timeout);
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
       credentials: 'same-origin',
       headers: body === undefined || binary ? {} : { 'Content-Type': 'application/json' },
       body: binary || body === undefined ? body : JSON.stringify(body),
-      signal: AbortSignal.timeout(timeout),
+      signal: signal && AbortSignal.any ? AbortSignal.any([signal, deadline]) : deadline,
     });
   } catch {
     throw new ApiError('连接服务失败，请稍后重试', 0);

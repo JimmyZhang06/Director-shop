@@ -1,6 +1,6 @@
 import { state } from '../../app/state.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
-import { bindEnterToSend, markdownHtml, thinkingIndicator } from '../../shared/conversation.js';
+import { bindEnterToSend, markdownHtml, scrollChatToEnd, thinkingIndicator } from '../../shared/conversation.js';
 import { getTotalDuration } from '../storyboard/model.js';
 import { applyDirectorInstruction } from '../storyboard/director.js';
 import { canLeaveCloudProject, sendCloudChat } from '../projects/cloud.js';
@@ -129,11 +129,10 @@ export function initChat(renderAll, openCloudDictation) {
     if (state.cloudProject) {
       input.disabled = true;
       const send = document.getElementById('btnSendChat');
-      const scroller = document.getElementById('chatScroll');
       send.disabled = true;
       pendingMessage = {project: state.cloudProject, text};
       renderChat(renderAll);
-      scroller.scrollTop = scroller.scrollHeight;
+      scrollChatToEnd();
       try {
         await sendCloudChat(text);
         input.value = '';
@@ -144,7 +143,7 @@ export function initChat(renderAll, openCloudDictation) {
         input.disabled = send.disabled = false;
         syncComposerActionBtn();
         renderAll();
-        scroller.scrollTop = scroller.scrollHeight;
+        scrollChatToEnd();
       }
       return;
     }
@@ -154,8 +153,7 @@ export function initChat(renderAll, openCloudDictation) {
     const res = applyDirectorInstruction(text);
     state.messages.push({ id: 'd-' + Date.now(), role: 'director', text: res.summary, showCards: true });
     renderAll();
-    const sc = document.getElementById('chatScroll');
-    sc.scrollTo({ top: sc.scrollHeight, behavior: 'smooth' });
+    scrollChatToEnd('smooth');
   }
   document.getElementById('btnSendChat').addEventListener('click', sendChat);
   document.getElementById('chatInput').addEventListener('input', syncComposerActionBtn);

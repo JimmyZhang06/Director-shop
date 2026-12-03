@@ -1,37 +1,59 @@
 export function initMobileKeyboard(shell) {
   const viewport = window.visualViewport;
   const mobile = matchMedia('(max-width: 1023px)');
+  const root = document.documentElement;
   const fields = 'textarea, input[type="text"]';
-  const scrollers = [shell.querySelector('#chatScroll'), shell.querySelector('#copilotStream')];
+  const chat = shell.querySelector('#stage-chat');
+  const supportsFieldSizing = CSS.supports('field-sizing', 'content');
+  const chatInput = shell.querySelector('#chatInput');
   let frame;
-  let blurTimer;
   let restingHeight;
   let layoutWidth;
 
+  function sizeChatInput() {
+    if (supportsFieldSizing || !mobile.matches || !chatInput.clientWidth) {
+      chatInput.style.removeProperty('height');
+      return;
+    }
+    chatInput.style.height = 'auto';
+    chatInput.style.height = `${chatInput.scrollHeight}px`;
+  }
+
   function update() {
     const focused = document.activeElement;
-    const editing = mobile.matches && shell.contains(focused) && focused.matches(fields);
     const trackViewport = mobile.matches && viewport && Math.abs(viewport.scale - 1) < 0.05 && viewport.height > 0;
-    const height = trackViewport ? `${Math.floor(viewport.height)}px` : '';
-    const top = trackViewport ? `${Math.round(window.scrollY + viewport.offsetTop)}px` : '';
+    const editing = shell.contains(focused) && focused.matches(fields);
     if (layoutWidth !== window.innerWidth) {
       layoutWidth = window.innerWidth;
       restingHeight = undefined;
     }
-    const keyboard = Boolean(trackViewport && (editing || blurTimer) &&
-      viewport.height + 100 < Math.max(window.innerHeight, restingHeight ?? 0));
-    if (trackViewport && !editing && !blurTimer) restingHeight = viewport.height;
+    const wasKeyboard = shell.hasAttribute('data-keyboard');
+    const keyboard = Boolean(trackViewport && (editing || wasKeyboard) &&
+      viewport.height + 100 < (restingHeight ?? window.innerHeight));
 
-    if (height === shell.style.getPropertyValue('--mobile-height') &&
-      top === shell.style.getPropertyValue('--mobile-top') &&
-      keyboard === shell.hasAttribute('data-keyboard')) return;
+    const height = trackViewport ? `${Math.floor(viewport.height)}px` : '';
+    const top = trackViewport ? `${Math.max(0, Math.round(viewport.offsetTop))}px` : '';
+    const bottom = trackViewport
+      ? `${Math.max(0, Math.round(root.clientHeight - viewport.height - viewport.offsetTop))}px`
+      : '';
+    if (!trackViewport) root.style.removeProperty('--sky-paint-height');
+    else if (!keyboard) {
+      if (!editing) restingHeight = viewport.height;
+      root.style.setProperty('--sky-paint-height', height);
+    }
 
-    const pinned = scrollers.filter(element => element.clientHeight &&
-      element.scrollHeight - element.clientHeight - element.scrollTop <= 2);
-    shell.style.setProperty('--mobile-height', height);
-    shell.style.setProperty('--mobile-top', top);
+    if (height === root.style.getPropertyValue('--mobile-height') &&
+      top === root.style.getPropertyValue('--mobile-top') &&
+      bottom === root.style.getPropertyValue('--mobile-bottom') && keyboard === wasKeyboard) return;
+
+    const keepChatLatest = (keyboard || wasKeyboard) && chat.clientHeight &&
+      root.scrollHeight - root.clientHeight - root.scrollTop <= 2;
+    root.style.setProperty('--mobile-height', height);
+    root.style.setProperty('--mobile-top', top);
+    root.style.setProperty('--mobile-bottom', bottom);
     shell.toggleAttribute('data-keyboard', keyboard);
-    pinned.forEach(element => { element.scrollTop = element.scrollHeight; });
+    sizeChatInput();
+    if (keepChatLatest) root.scrollTop = root.scrollHeight;
   }
 
   function scheduleUpdate() {
@@ -44,24 +66,12 @@ export function initMobileKeyboard(shell) {
 
   viewport?.addEventListener('resize', scheduleUpdate);
   viewport?.addEventListener('scroll', scheduleUpdate);
+  viewport?.addEventListener('scrollend', scheduleUpdate);
   window.addEventListener('resize', scheduleUpdate);
-  window.addEventListener('scroll', scheduleUpdate, { passive: true });
   window.addEventListener('pageshow', scheduleUpdate);
   mobile.addEventListener('change', scheduleUpdate);
-  shell.addEventListener('focusin', event => {
-    if (blurTimer && event.target.matches('#btnSendChat, #btnSendCopilot')) return;
-    clearTimeout(blurTimer);
-    blurTimer = undefined;
-    scheduleUpdate();
-  });
-  shell.addEventListener('focusout', event => {
-    if (!event.target.matches(fields)) return;
-    clearTimeout(blurTimer);
-    // Keep the composer in place until a tap on Send has completed.
-    blurTimer = setTimeout(() => {
-      blurTimer = undefined;
-      scheduleUpdate();
-    }, 180);
-  });
+  if (!supportsFieldSizing) chatInput.addEventListener('input', sizeChatInput);
+  shell.addEventListener('focusin', scheduleUpdate);
+  shell.addEventListener('focusout', scheduleUpdate);
   update();
 }

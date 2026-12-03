@@ -1,5 +1,9 @@
+:root:has(dialog.cloud-voice[open]) { background: #cbdfff; }
+
+dialog.cloud-voice::backdrop { background: #cbdfff; }
+
 dialog.cloud-voice {
-  position: absolute;
+  position: fixed;
   inset: var(--mobile-top, 0px) 0 auto;
   width: 100%;
   max-width: none;
@@ -9,6 +13,9 @@ dialog.cloud-voice {
   padding: max(0.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
     max(0.75rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
   overflow: hidden;
+  background:
+    linear-gradient(transparent 78%, #cbdfff 98%),
+    radial-gradient(ellipse at 50% 38%, #f8fcff, #e7f2ff 55%, #cbdfff);
 }
 
 dialog.cloud-voice[open] {
@@ -81,17 +88,14 @@ dialog.cloud-voice[open] {
   line-height: 1.55;
 }
 
-.cloud-voice-turn {
-  display: grid;
-  justify-items: start;
-  gap: 0.625rem;
-  border-block-start: 1px solid rgba(55, 83, 124, 0.18);
-  padding-block-start: 0.875rem;
-  line-height: 1.65;
+.cloud-voice-caption {
+  max-width: min(100%, 30rem);
+  max-height: min(28dvh, 10rem);
+  overflow: auto;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.55;
 }
-
-.cloud-voice-turn p { white-space: pre-wrap; }
 
 .cloud-voice-label {
   display: grid;
@@ -117,6 +121,8 @@ dialog.cloud-voice[open] {
 .cloud-voice-footer {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
+  gap: 0.625rem;
   justify-content: center;
   padding-top: 0.5rem;
 }
@@ -126,6 +132,27 @@ dialog.cloud-voice[open] {
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.5rem;
+}
+
+.cloud-voice-control {
+  display: inline-flex;
+  min-width: 3.5rem;
+  min-height: 3.25rem;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 0.125rem;
+  border-radius: 1.125rem;
+  padding-inline: 0.375rem;
+  font-size: 0.75rem;
+}
+
+.cloud-voice-control:disabled { opacity: 0.48; }
+.cloud-voice-control[aria-pressed="true"] { background: #deebff; }
+
+.cloud-voice-hangup {
+  background: #a32d3e;
+  color: #fff;
 }
 
 .cloud-voice :is(.cloud-voice-primary, .cloud-voice-quiet) {
@@ -142,7 +169,7 @@ dialog.cloud-voice[open] {
 
 .cloud-voice :is(.cloud-voice-primary, .cloud-voice-quiet)[hidden] { display: none; }
 .cloud-voice :is(.cloud-voice-primary, .cloud-voice-quiet):disabled { opacity: 0.55; }
-.cloud-voice :is(.cloud-voice-primary, [data-record].voice-orb) { color: #fff; }
+.cloud-voice .cloud-voice-primary { color: #fff; }
 
 .cloud-voice .cloud-voice-primary:disabled {
   background: rgba(255, 255, 255, 0.7);
