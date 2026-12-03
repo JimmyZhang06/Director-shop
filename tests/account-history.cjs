@@ -35,6 +35,19 @@ async function assertHeaderFits(page) {
   assert.equal(await page.locator('.app-header').getByText('DIRECTOR').count(), 0);
 }
 
+async function assertVoiceFits(dialog) {
+  const fits = await dialog.evaluate(element => {
+    const {top, bottom, width} = element.getBoundingClientRect();
+    const footer = element.querySelector('footer').getBoundingClientRect();
+    const viewport = window.visualViewport;
+    return Math.abs(width - innerWidth) <= 1 &&
+      Math.abs(top - viewport.offsetTop) <= 1 &&
+      Math.abs(bottom - (viewport.offsetTop + viewport.height)) <= 1 &&
+      footer.bottom <= bottom && element.scrollWidth <= element.clientWidth;
+  });
+  assert.ok(fits, 'Voice controls must fit inside the full visible viewport');
+}
+
 async function check(browser, width) {
   const page = await browser.newPage({viewport: {width, height: 850}, permissions: ['microphone']});
   const errors = [];
@@ -164,6 +177,13 @@ async function check(browser, width) {
     await page.goto(origin + '/');
     await page.locator('.app-header img:visible').waitFor();
     await assertHeaderFits(page);
+    const voice = page.getByRole('dialog', {name: '语音导演'});
+    await page.getByRole('textbox', {name: '导演聊天输入'}).focus();
+    await page.locator('#btnOpenVoice').click();
+    await voice.getByRole('link', {name: '前往历史记录'}).waitFor();
+    await assertVoiceFits(voice);
+    assert.equal(await voice.getByRole('button', {name: '开始录音'}).count(), 0);
+    await voice.getByRole('button', {name: '关闭', exact: true}).click();
     const history = page.getByRole('main', {name: '历史记录'});
     const historyEntry = page.getByRole('link', {name: '历史记录', exact: true});
     assert.equal(await page.getByRole('heading', {name: '历史记录', exact: true}).count(), 0);
@@ -222,20 +242,38 @@ async function check(browser, width) {
     await history.getByRole('textbox', {name: '项目名称'}).fill(created.title);
     await history.getByRole('button', {name: '创建并开始'}).click();
     await page.getByRole('heading', {name: created.title}).waitFor();
-    const voice = page.getByRole('dialog', {name: '语音导演'});
+    const dictation = page.getByRole('dialog', {name: '语音听写'});
     const composer = page.getByRole('textbox', {name: '导演聊天输入'});
     const voiceInput = voice.getByRole('textbox', {name: '转写或输入指令'});
     await page.locator('#btnQuickDictate').click();
-    await voice.getByRole('button', {name: '开始录音'}).click();
-    await voice.getByRole('button', {name: '停止并转写'}).click();
-    await voice.getByText('转写完成，可编辑后发送。', {exact: true}).waitFor();
-    assert.equal(await voiceInput.inputValue(), transcript);
-    await voice.getByRole('button', {name: '填入聊天输入框'}).click();
+    await dictation.getByRole('button', {name: '开始录音'}).click();
+    await dictation.getByRole('button', {name: '停止并转写'}).click();
+    await dictation.getByText('转写完成，可编辑后发送。', {exact: true}).waitFor();
+    assert.equal(await dictation.getByRole('textbox', {name: '转写或输入指令'}).inputValue(), transcript);
+    await dictation.getByRole('button', {name: '填入聊天输入框'}).click();
     assert.equal(await composer.inputValue(), transcript);
     await composer.fill('');
     await composer.blur();
     await page.locator('#btnOpenVoice').click();
+    await voice.locator('.voice-glow').waitFor();
+    await assertVoiceFits(voice);
     await voiceInput.fill(transcript);
+    if (width < 1024) {
+      await page.evaluate(() => {
+        for (const [key, value] of Object.entries({height: 350, offsetTop: 64})) {
+          Object.defineProperty(window.visualViewport, key, {value, configurable: true});
+        }
+        window.visualViewport.dispatchEvent(new Event('resize'));
+      });
+      await page.locator('.app-shell[data-keyboard]').waitFor();
+      await assertVoiceFits(voice);
+      await page.evaluate(() => {
+        delete window.visualViewport.height;
+        delete window.visualViewport.offsetTop;
+        window.visualViewport.dispatchEvent(new Event('resize'));
+      });
+      await page.locator('.app-shell[data-keyboard]').waitFor({state: 'detached'});
+    }
     await voice.getByRole('button', {name: '发送给导演'}).click();
     await voice.getByText(spokenQuestion, {exact: true}).waitFor();
     await voice.getByRole('button', {name: '生成语音回复'}).click();

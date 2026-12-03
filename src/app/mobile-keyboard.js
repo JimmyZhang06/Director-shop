@@ -1,7 +1,6 @@
 export function initMobileKeyboard(shell) {
   const viewport = window.visualViewport;
   const mobile = matchMedia('(max-width: 1023px)');
-  const composers = '#chatInput, #copilotInput';
   const fields = 'textarea, input[type="text"]';
   const scrollers = [shell.querySelector('#chatScroll'), shell.querySelector('#copilotStream')];
   let frame;
@@ -23,17 +22,14 @@ export function initMobileKeyboard(shell) {
       viewport.height + 100 < Math.max(window.innerHeight, restingHeight ?? 0));
     if (trackViewport && !editing && !blurTimer) restingHeight = viewport.height;
 
-    const composing = editing ? focused.matches(composers) : Boolean(blurTimer && shell.hasAttribute('data-composing'));
     if (height === shell.style.getPropertyValue('--mobile-height') &&
       top === shell.style.getPropertyValue('--mobile-top') &&
-      composing === shell.hasAttribute('data-composing') &&
       keyboard === shell.hasAttribute('data-keyboard')) return;
 
     const pinned = scrollers.filter(element => element.clientHeight &&
       element.scrollHeight - element.clientHeight - element.scrollTop <= 2);
     shell.style.setProperty('--mobile-height', height);
     shell.style.setProperty('--mobile-top', top);
-    shell.toggleAttribute('data-composing', composing);
     shell.toggleAttribute('data-keyboard', keyboard);
     pinned.forEach(element => { element.scrollTop = element.scrollHeight; });
   }

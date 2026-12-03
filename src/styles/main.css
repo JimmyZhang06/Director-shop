@@ -655,8 +655,8 @@ input[type="range"]::-webkit-slider-thumb {
 
   #copilotInput { font-size: 1rem; }
 
-  .app-shell[data-composing] .chat-composer :is(.bubble-trigger, #btnQuickDictate, #btnOpenVoice),
-  .app-shell[data-composing] .editor-chat :is(.copilot-shortcuts, #btnCopilotVoice) {
+  .app-shell[data-keyboard] .chat-composer :is(.bubble-trigger, #btnQuickDictate),
+  .app-shell[data-keyboard] .editor-chat .copilot-shortcuts {
     display: none;
   }
 
