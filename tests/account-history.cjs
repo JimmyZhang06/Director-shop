@@ -77,6 +77,9 @@ async function check(browser, width) {
     const history = page.getByRole('main', {name: '历史记录'});
     const historyEntry = page.getByRole('link', {name: '历史记录', exact: true});
     assert.equal(await page.getByRole('heading', {name: '历史记录', exact: true}).count(), 0);
+    await page.locator('button[data-preset=boutique]').click();
+    assert.equal(await page.getByText('示例简报', {exact: true}).count(), 0);
+    assert.ok(await page.locator('#chatCloudBrief').isHidden());
     await historyEntry.press('Enter');
     await page.waitForURL(origin + '/login?next=%2Fhistory');
     await page.getByText('登录后继续查看历史记录。', {exact: true}).waitFor();
