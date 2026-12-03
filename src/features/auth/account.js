@@ -1,6 +1,6 @@
 import { brandLink, skyBackground } from '../../app/appearance.js';
 import { state } from '../../app/state.js';
-import { auth } from '../../services/auth-api.js';
+import { auth, temporaryAuthFailure } from '../../services/auth-api.js';
 
 const views = {
   login: { title: '登录', password: '密码', next: ['register', 'verify', 'forgot'] },
@@ -100,7 +100,7 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
   let routeVersion = 0;
   let returnUrl = location.pathname === '/workbench' ? location.pathname + location.search + location.hash : '/';
   const nextPath = new URLSearchParams(location.search).get('next');
-  const resumePath = ['/', '/history', '/#history', '/#/tools/memory', '/example', '/create', '/projects'].includes(nextPath) ||
+  const resumePath = ['/', '/history', '/#history', '/#/tools/memory', '/example', '/create', '/projects', '/admin/email'].includes(nextPath) ||
     /^\/create\/[a-f0-9-]{36}$/i.test(nextPath ?? '') ? nextPath : null;
   const resumingHistory = ['/history', '/#history', '/projects'].includes(resumePath);
   let mode = 'login';
@@ -212,8 +212,8 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
     try {
       user = await auth.me();
     } catch (error) {
-      setAccount(null);
       if (error.status !== 401) throw error;
+      setAccount(null);
       return;
     }
     setAccount(user);
@@ -319,15 +319,27 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
     submit.disabled = true;
     status.textContent = '';
     try {
-      await auth[action](data);
       if (action === 'login') {
+        let authenticatedEmail;
+        try {
+          authenticatedEmail = (await auth.login(data)).email;
+        } catch (error) {
+          if (!temporaryAuthFailure(error)) throw error;
+        }
+        if (version === routeVersion) status.textContent = '正在确认登录状态…';
         await refreshAccount();
-        if (!state.user) throw new Error('无法读取登录状态，请重新登录。');
+        const expectedEmail = authenticatedEmail ?? data.email.trim().toLowerCase();
+        if (state.user?.email?.toLowerCase() !== expectedEmail.toLowerCase()) {
+          throw new Error(authenticatedEmail ? '无法读取登录状态，请重新登录。' : '暂时无法确认本次登录，请稍后重试。');
+        }
         if (version === routeVersion) {
           if (resumePath) location.replace(resumePath);
           else navigate('/account', { replace: true });
         }
-      } else if (version === routeVersion && mode === action) {
+        return;
+      }
+      await auth[action](data);
+      if (version === routeVersion && mode === action) {
         if (action === 'register') showForm('verify', '若该邮箱可注册，验证码将发送至邮箱。');
         else if (action === 'forgot') showForm('reset', '若该邮箱已验证，重置验证码将发送至邮箱。');
         else showForm('login', action === 'verify' ? '邮箱已验证，请登录。' : '密码已重置，请重新登录。');

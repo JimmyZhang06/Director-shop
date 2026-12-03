@@ -6,8 +6,8 @@ from email.message import EmailMessage
 from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
 
-from . import config, providers
-from .models import EmailSettings
+from . import config, outlook_mail, providers
+from .models import EmailSettings, OutlookMailSettings
 
 
 MANAGED_PORTS = (587, 2587)
@@ -40,14 +40,25 @@ def settings(stored=None):
 
 
 def send_code(db, email: str, purpose: str, code: str):
-    smtp_settings = settings(db.get(EmailSettings, 1))
     message = EmailMessage()
-    message["From"] = smtp_settings.sender
     message["To"] = email
     action = "验证邮箱" if purpose == "verify" else "重置密码"
     message["Subject"] = f"DIRECTOR · {action}"
     message.set_content(f"您的验证码为 {code}，5 分钟内有效。")
-    send_message(smtp_settings, message)
+    deliver(db, message)
+
+
+def deliver(db, message):
+    outlook = db.get(OutlookMailSettings, 1, with_for_update=True)
+    if outlook is not None:
+        try:
+            outlook_mail.send(outlook, message)
+        except outlook_mail.OutlookError as exc:
+            raise DeliveryError(str(exc)) from exc
+    else:
+        smtp_settings = settings(db.get(EmailSettings, 1))
+        message["From"] = smtp_settings.sender
+        send_message(smtp_settings, message)
 
 
 def send_message(smtp_settings: SmtpSettings, message: EmailMessage):
@@ -82,10 +93,9 @@ def send_message(smtp_settings: SmtpSettings, message: EmailMessage):
         raise DeliveryError("无法连接 SMTP 服务，请核对服务器地址和端口") from exc
 
 
-def send_test(smtp_settings: SmtpSettings, email: str):
+def send_test(db, email: str):
     message = EmailMessage()
-    message["From"] = smtp_settings.sender
     message["To"] = email
     message["Subject"] = "DIRECTOR · 邮件服务测试"
     message.set_content("DIRECTOR 邮件服务已成功发送测试邮件。")
-    send_message(smtp_settings, message)
+    deliver(db, message)

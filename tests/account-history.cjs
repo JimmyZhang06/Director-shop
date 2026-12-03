@@ -20,6 +20,9 @@ async function check(browser, width) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   let signedIn = false;
+  let loginAttempts = 0;
+  let sessionInterruptions = 1;
+  let outlookSender = null;
   let identity = {...user, display_name: null};
   let shop = {shop_name: '初始店名'};
   let products = [{id: 'p1', name: '手冲咖啡', status: 'active', asset_ids: []}];
@@ -39,12 +42,29 @@ async function check(browser, width) {
       const send = (json, status = 200) => route.fulfill({json, status});
       if (pathname.endsWith('/auth/login')) {
         signedIn = true;
-        return send({email: user.email});
+        loginAttempts++;
+        return send({error: {message: '服务暂不可用'}}, 502);
       }
       if (!signedIn) return send({error: {message: '需要登录'}}, 401);
       if (pathname.endsWith('/auth/me')) {
+        if (request.method() === 'GET' && sessionInterruptions > 0) {
+          sessionInterruptions--;
+          return send({error: {message: '服务暂不可用'}}, 503);
+        }
         if (request.method() === 'PUT') identity = {...identity, ...request.postDataJSON()};
         return send(identity);
+      }
+      if (pathname.endsWith('/admin/me')) return send({role: 'platform_super_admin'});
+      if (pathname.endsWith('/admin/email')) return send({
+        configured: false, source: 'environment', host: '', port: 587, sender: '', username: null,
+        password_set: false, allowed_hosts: ['smtp.resend.com'], allowed_ports: [587],
+        outlook: {redirect_uri: origin + '/admin/email', sender: outlookSender, client_id: null},
+      });
+      if (pathname.endsWith('/admin/email/outlook/connect')) {
+        const payload = request.postDataJSON();
+        if (payload.code !== 'fixture-code' || payload.state !== 'fixture-state') return send({}, 400);
+        outlookSender = 'shop@example.test';
+        return send({sender: outlookSender});
       }
       if (pathname.endsWith('/workspaces')) return workspaceUnavailable
         ? send({error: {message: '暂时无法读取工作空间'}}, 503)
@@ -135,6 +155,7 @@ async function check(browser, width) {
     await page.locator('input[name=password]').fill('Test-password-12345');
     await page.getByRole('button', {name: '登录', exact: true}).click();
     await page.waitForURL(origin + '/history');
+    assert.equal(loginAttempts, 1);
     await history.getByRole('heading', {name: '历史记录', level: 1}).waitFor();
     assert.equal(await page.getByRole('textbox', {name: '导演聊天输入'}).count(), 0);
     await history.getByRole('link', {name: /早餐短片/}).waitFor();
@@ -232,9 +253,16 @@ async function check(browser, width) {
     assert.equal(await page.getByText('历史作品与参考片', {exact: true}).count(), 0);
     await page.goto(origin + '/');
     await page.getByRole('link', {name: '管理后台'}).waitFor();
+    await page.goto(origin + '/admin/email');
+    await page.getByRole('button', {name: '连接 Outlook', exact: true}).waitFor();
+    await page.goto(origin + '/');
+    await page.goto(origin + '/admin/email#code=fixture-code&state=fixture-state');
+    await page.getByText('已连接 shop@example.test', {exact: true}).waitFor();
+    assert.equal(page.url(), origin + '/admin/email');
+    assert.ok(await page.getByRole('button', {name: '发送测试邮件到当前账号'}).isEnabled());
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);
-    console.log(width + 'px history, cloud voice, account quotas and merchant memory passed');
+    console.log(width + 'px login recovery, Outlook callback, history and cloud voice passed');
   } finally {
     await page.close();
   }

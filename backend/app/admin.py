@@ -3,13 +3,13 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field, SecretStr, StringConstraints
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
-from . import image_provider, mail, providers, video_provider
-from .models import AIAccessPolicy, AIModel, AIInvocation, AIRoute, AuditLog, EmailSettings, Provider, User, VideoJob
-from .security import CurrentUser, Db, limit
+from . import image_provider, mail, outlook_mail, providers, video_provider
+from .models import AIAccessPolicy, AIModel, AIInvocation, AIRoute, AuditLog, EmailSettings, OutlookMailSettings, Provider, User, VideoJob
+from .security import COOKIE, CurrentUser, Db, limit
 from .videos import today
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -77,6 +77,17 @@ class EmailSettingsInput(BaseModel):
     username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=320)]
     sender: EmailStr
     password: SecretStr | None = Field(default=None, min_length=1, max_length=4096)
+
+
+class OutlookStartInput(BaseModel):
+    client_id: UUID
+    client_secret: SecretStr = Field(min_length=1, max_length=4096)
+    sender: EmailStr
+
+
+class OutlookConnectInput(BaseModel):
+    state: str = Field(min_length=32, max_length=128)
+    code: SecretStr = Field(min_length=1, max_length=8192)
 
 
 def provider_view(provider):
@@ -300,17 +311,20 @@ def list_audit(user: Reader, db: Db):
             for item in db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id).limit(100))]
 
 
-def email_view(stored):
-    connection = mail.settings(stored)
+def email_view(db):
+    connection = mail.settings(db.get(EmailSettings, 1))
+    outlook = db.get(OutlookMailSettings, 1)
     return {"configured": bool(connection.host), "source": "admin" if connection.managed else "environment",
             "host": connection.host, "port": connection.port, "sender": connection.sender,
             "username": connection.username, "starttls": connection.starttls, "password_set": bool(connection.password),
-            "allowed_hosts": mail.allowed_hosts(), "allowed_ports": mail.MANAGED_PORTS}
+            "allowed_hosts": mail.allowed_hosts(), "allowed_ports": mail.MANAGED_PORTS,
+            "outlook": {"redirect_uri": outlook_mail.redirect_uri(),
+                        "sender": outlook.sender if outlook else None, "client_id": outlook.client_id if outlook else None}}
 
 
 @router.get("/email")
 def email_config(user: Writer, db: Db):
-    return email_view(db.get(EmailSettings, 1))
+    return email_view(db)
 
 
 @router.put("/email")
@@ -345,17 +359,37 @@ def update_email(data: EmailSettingsInput, request: Request, user: Writer, db: D
         for key, value in values.items():
             setattr(stored, key, value)
     save(db, request, user, "email.update", "smtp")
-    return email_view(db.get(EmailSettings, 1))
+    return email_view(db)
+
+
+@router.post("/email/outlook/start")
+def start_outlook(data: OutlookStartInput, request: Request, user: Writer):
+    limit("admin-outlook-connect", str(user.id), 10, 600)
+    url = outlook_mail.start(request.cookies[COOKIE], data.client_id, data.client_secret.get_secret_value(), data.sender)
+    return {"authorization_url": url}
+
+
+@router.post("/email/outlook/connect")
+def connect_outlook(data: OutlookConnectInput, request: Request, user: Writer, db: Db):
+    try:
+        sender = outlook_mail.connect(db, request.cookies[COOKIE], data.state, data.code.get_secret_value())
+    except outlook_mail.OutlookError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    save(db, request, user, "email.outlook.connect", "outlook")
+    return {"sender": sender}
+
+
+@router.delete("/email/outlook", status_code=204)
+def disconnect_outlook(request: Request, user: Writer, db: Db):
+    db.execute(delete(OutlookMailSettings).where(OutlookMailSettings.id == 1))
+    save(db, request, user, "email.outlook.disconnect", "outlook")
 
 
 @router.post("/email/test")
 def test_email(request: Request, user: Writer, db: Db):
-    connection = mail.settings(db.get(EmailSettings, 1))
-    if not connection.host:
-        raise HTTPException(503, "请先保存 SMTP 配置")
     limit("admin-email-test", str(user.id), 5, 3600)
     try:
-        mail.send_test(connection, user.email)
+        mail.send_test(db, user.email)
     except mail.DeliveryError as exc:
         save(db, request, user, "email.test.failed", user.id)
         return {"ok": False, "reason": str(exc)}

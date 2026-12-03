@@ -114,6 +114,17 @@ class EmailSettings(Base):
     encrypted_password: Mapped[str] = mapped_column(Text)
 
 
+class OutlookMailSettings(Base):
+    __tablename__ = "outlook_mail_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="outlook_mail_settings_singleton"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[UUID]
+    sender: Mapped[str] = mapped_column(String(254))
+    encrypted_client_secret: Mapped[str] = mapped_column(Text)
+    encrypted_refresh_token: Mapped[str] = mapped_column(Text)
+
+
 class Project(Base):
     __tablename__ = "projects"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

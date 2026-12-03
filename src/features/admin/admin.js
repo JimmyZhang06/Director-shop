@@ -112,6 +112,10 @@ function action(label, callback, type = 'button') {
 
 export async function mountAdmin(root) {
   const path = location.pathname.replace(/\/$/, '');
+  const outlookCallback = path === '/admin/email' ? new URLSearchParams(location.hash.slice(1)) : null;
+  if (outlookCallback?.has('code') || outlookCallback?.has('error')) {
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
   const legacy = path === '/admin' ? legacyPages[location.hash] : undefined;
   const page = legacy ?? Object.keys(pages).find(key => pages[key].path === path);
   if (legacy) history.replaceState(history.state, '', pages[legacy].path + location.search);
@@ -207,11 +211,13 @@ export async function mountAdmin(root) {
     return panel;
   }
 
-  function editForm(panel, title, populate, save, returnPath) {
+  function editForm(panel, title, populate, save, returnPath, {
+    submitLabel = '保存', reload = true, inline = Boolean(returnPath),
+  } = {}) {
     const form = node('form', '', 'admin-form');
     form.autocomplete = 'off';
     const read = populate(form);
-    const button = action('保存', null, 'submit');
+    const button = action(submitLabel, null, 'submit');
     const footer = node('div', '', 'admin-form-footer');
     const feedback = node('p', '', 'admin-status');
     feedback.setAttribute('role', 'status');
@@ -236,9 +242,9 @@ export async function mountAdmin(root) {
         window.removeEventListener('beforeunload', preventDraftLoss);
         if (returnPath) history.replaceState(history.state, '', returnPath);
         return message;
-      }, { feedback });
+      }, { feedback, reload });
     });
-    if (returnPath) {
+    if (inline) {
       panel.append(form);
       return;
     }
@@ -603,7 +609,34 @@ export async function mountAdmin(root) {
   function renderEmail() {
     setHeading('邮件服务', '配置邮箱注册与密码重置使用的发信地址。');
     const { configured, source, host, port, sender, username, password_set: passwordSet,
-      allowed_hosts: hosts, allowed_ports: ports } = data.email;
+      allowed_hosts: hosts, allowed_ports: ports, outlook } = data.email;
+    if (outlook) {
+      const outlookPanel = section();
+      outlookPanel.classList.add('admin-editor');
+      outlookPanel.append(node('h2', 'Outlook 发信', 'admin-panel-title'));
+      outlookPanel.append(node('p', outlook.sender ? `已连接 ${outlook.sender}` :
+        '连接个人 Microsoft 账号后，站点可用该 Outlook 地址发送验证码。', 'admin-muted'));
+      editForm(outlookPanel, '', form => {
+        field(form, 'redirect_uri', 'Microsoft 应用的 Web 重定向 URI', {value: outlook.redirect_uri, wide: true}).readOnly = true;
+        field(form, 'sender', 'Outlook 发件地址', {type: 'email', value: outlook.sender, placeholder: 'name@outlook.com'});
+        field(form, 'client_id', '应用程序（客户端）ID', {value: outlook.client_id, maxLength: 36});
+        const secret = field(form, 'client_secret', '客户端密钥值', {type: 'password', maxLength: 4096});
+        secret.autocomplete = 'new-password';
+        return values => ({sender: values.get('sender').trim(), client_id: values.get('client_id').trim(),
+          client_secret: values.get('client_secret').trim()});
+      }, async body => {
+        const {authorization_url: url} = await admin.save('email/outlook/start', body, 'POST');
+        location.assign(url);
+        return '正在打开微软授权页面…';
+      }, undefined, {submitLabel: outlook.sender ? '重新连接 Outlook' : '连接 Outlook', reload: false, inline: true});
+      if (outlook.sender) {
+        const disconnect = action('断开 Outlook', () => {
+          if (!window.confirm('断开 Outlook 并切回 SMTP 发信？')) return;
+          void run(disconnect, () => admin.save('email/outlook', undefined, 'DELETE').then(() => '已切回 SMTP 配置。'));
+        }, 'button');
+        outlookPanel.append(disconnect);
+      }
+    }
     const panel = section();
     panel.classList.add('admin-editor');
     panel.append(node('h2', 'SMTP 配置', 'admin-panel-title'));
@@ -641,7 +674,8 @@ export async function mountAdmin(root) {
     const testPanel = section();
     testPanel.classList.add('admin-editor');
     testPanel.append(node('h2', '测试发信', 'admin-panel-title'));
-    const summary = configured && source === 'admin'
+    const summary = outlook?.sender ? `测试邮件将通过 Outlook 从 ${outlook.sender} 发送。`
+      : configured && source === 'admin'
       ? `当前发件地址为 ${sender}。测试使用已保存的 SMTP 配置。`
       : configured && !['localhost', '127.0.0.1', '::1'].includes(host)
         ? `当前使用服务器环境中的发件地址 ${sender}。`
@@ -651,9 +685,9 @@ export async function mountAdmin(root) {
     feedback.setAttribute('role', 'status');
     const test = action('发送测试邮件到当前账号', () => run(test, async () => {
       const result = await admin.save('email/test', undefined, 'POST');
-      return result.ok ? '测试邮件已交给 SMTP 服务，请检查收件箱。' : result.reason ?? '邮件发送失败。';
+      return result.ok ? '发信服务已接受测试邮件，请检查收件箱。' : result.reason ?? '邮件发送失败。';
     }, { reload: false, feedback }));
-    test.disabled = !configured || (source !== 'admin' && ['localhost', '127.0.0.1', '::1'].includes(host));
+    test.disabled = !outlook?.sender && (!configured || (source !== 'admin' && ['localhost', '127.0.0.1', '::1'].includes(host)));
     testPanel.append(test, feedback);
   }
 
@@ -723,11 +757,25 @@ export async function mountAdmin(root) {
       status.textContent = '此页面需要平台管理员权限。';
       return;
     }
+    let message = writable ? '' : '运营只读权限';
+    if (writable && outlookCallback?.has('code')) {
+      try {
+        const result = await admin.save('email/outlook/connect', {
+          code: outlookCallback.get('code'), state: outlookCallback.get('state'),
+        }, 'POST');
+        message = `已连接 ${result.sender}，可以发送测试邮件。`;
+      } catch (error) {
+        message = error.message;
+      }
+    } else if (writable && outlookCallback?.has('error')) {
+      message = '微软授权未完成，请重新连接 Outlook。';
+    }
     await refresh();
-    status.textContent = writable ? '' : '运营只读权限';
+    status.textContent = message;
   } catch (error) {
     if (error.status === 401) {
-      status.replaceChildren('请先登录，再进入管理后台。', link('登录', '/login', 'admin-text-link'));
+      const loginPath = page === 'email' ? '/login?next=%2Fadmin%2Femail' : '/login';
+      status.replaceChildren('请先登录，再进入管理后台。', link('登录', loginPath, 'admin-text-link'));
     } else {
       status.textContent = error.message;
     }

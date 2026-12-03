@@ -320,6 +320,8 @@ docker compose -p director-platform exec api \
 
 平台管理员可在 `/admin/email` 保存发件地址和 SMTP 连接，保存后立即生效，并可发送测试邮件到当前账号。后台支持批准主机上的 STARTTLS（587 或 2587），默认允许 `smtp.resend.com`。其他主机可由部署人员通过 `SMTP_ALLOWED_HOSTS` 批准。SMTP 授权码使用 `CREDENTIAL_ENCRYPTION_KEY` 加密保存。后台尚无配置时，继续读取部署时设置的 `SMTP_HOST`、`SMTP_PORT`、`SMTP_USERNAME`、`SMTP_PASSWORD` 和 `EMAIL_FROM`。
 
+个人 Outlook.com 发件人在同一页面通过 Microsoft Graph 授权。先在 Microsoft Entra 注册支持个人 Microsoft 账号的应用，使用后台显示的地址注册 Web 重定向 URI，再将应用程序（客户端）ID 和客户端密钥值填入「Outlook 发信」。点击「连接 Outlook」，在微软页面授权委派的 `Mail.Send`、`User.Read` 及 `offline_access`。连接成功后，验证码和测试邮件使用 Outlook 发信。断开连接后恢复之前的 SMTP 配置。
+
 ## 云端视频生成
 
 打开云端项目并保存分镜后，进入「看成片 → AI 镜头生成与记录」。选择一个镜头和生成类型，阅读确认项后提交。Worker 在后台提交任务并查询状态，窗口可以关闭后重新打开。

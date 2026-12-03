@@ -1,16 +1,19 @@
 """Run with a migrated, disposable database and Redis. SMTP is simulated."""
+import json
 import re
 import smtplib
 from unittest.mock import patch
 from uuid import uuid4
+from urllib.parse import parse_qs, urlsplit
 
+import httpx
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app import config, mail, providers
+from app import config, mail, outlook_mail, providers
 from app.db import engine
 from app.main import app
-from app.models import EmailSettings, User, now
+from app.models import EmailSettings, OutlookMailSettings, User, now
 from app.security import passwords
 
 
@@ -30,7 +33,7 @@ def browser(role):
 def call(client, method, path, status, payload=None):
     response = client.request(method, "/api/v1" + path, json=payload)
     assert response.status_code == status, (path, response.status_code)
-    return response.json()
+    return response.json() if response.content else None
 
 
 def last_message(connection):
@@ -45,6 +48,7 @@ def main():
 
     with patch.object(config, "SMTP_ALLOWED_HOSTS", "smtp.resend.com"), patch.object(config, "SMTP_HOST", "mail"), \
             patch.object(config, "SMTP_USERNAME", None), patch.object(config, "SMTP_PASSWORD", None), \
+            patch.object(config, "SMTP_STARTTLS", False), \
             patch.object(mail.smtplib, "SMTP") as transport:
         connection = transport.return_value.__enter__.return_value
         assert call(admin, "GET", "/admin/email", 200)["source"] == "environment"
@@ -97,6 +101,66 @@ def main():
         assert all(value not in repr(audit) + repr(failure) for value in (SMTP_PASSWORD, encrypted, "raw-service-detail"))
 
     print("Persisted encrypted SMTP, legacy SMTP, permissions, tests, verification, reset and safe diagnostics passed.")
+
+    sender = "director-fixture@outlook.com"
+    client_id = str(uuid4())
+    client_secret = "fixture-outlook-secret"
+    code = "fixture-outlook-code"
+    posted = []
+    grants = []
+    real_httpx = httpx.Client
+
+    def microsoft(request):
+        if request.url.path.endswith("/token"):
+            data = parse_qs(request.content.decode())
+            grants.append(data)
+            assert data["client_id"] == [client_id] and data["client_secret"] == [client_secret]
+            if data["grant_type"] == ["authorization_code"]:
+                assert data["code"] == [code] and len(data["code_verifier"][0]) >= 43
+                assert data["redirect_uri"] == [config.FRONTEND_ORIGIN + "/admin/email"]
+                return httpx.Response(200, json={"access_token": "fixture-profile-token",
+                                                  "refresh_token": "fixture-refresh-token",
+                                                  "scope": "User.Read Mail.Send"})
+            assert data["grant_type"] == ["refresh_token"]
+            return httpx.Response(200, json={"access_token": "fixture-send-token",
+                                              "refresh_token": "fixture-rotated-token"})
+        if request.url.path == "/v1.0/me":
+            assert request.headers["authorization"] == "Bearer fixture-profile-token"
+            return httpx.Response(200, json={"mail": sender, "userPrincipalName": sender})
+        assert request.url.path == "/v1.0/me/sendMail" and request.headers["authorization"] == "Bearer fixture-send-token"
+        posted.append(json.loads(request.content)["message"])
+        return httpx.Response(202)
+
+    poster = {"client_id": client_id, "client_secret": client_secret, "sender": sender}
+    call(reader, "POST", "/admin/email/outlook/start", 403, poster)
+    with patch.object(outlook_mail.httpx, "Client",
+                      side_effect=lambda **kwargs: real_httpx(transport=httpx.MockTransport(microsoft), **kwargs)):
+        started = call(admin, "POST", "/admin/email/outlook/start", 200, poster)
+        query = parse_qs(urlsplit(started["authorization_url"]).query)
+        assert client_secret not in str(started) and query["response_mode"] == ["fragment"]
+        assert query["code_challenge_method"] == ["S256"] and "Mail.Send" in query["scope"][0]
+        assert "Mail.Read" not in query["scope"][0]
+        payload = {"state": query["state"][0], "code": code}
+        other_admin, _ = browser("platform_super_admin")
+        call(other_admin, "POST", "/admin/email/outlook/connect", 400, payload)
+        assert call(admin, "POST", "/admin/email/outlook/connect", 200, payload) == {"sender": sender}
+        call(admin, "POST", "/admin/email/outlook/connect", 400, payload)
+        assert call(admin, "GET", "/admin/email", 200)["outlook"]["sender"] == sender
+        assert call(admin, "POST", "/admin/email/test", 200) == {"ok": True}
+        assert posted[-1]["toRecipients"][0]["emailAddress"]["address"] == address
+        call(guest, "POST", "/auth/register", 202,
+             {"email": f"{uuid4().hex}@example.org", "password": LOGIN_PASSWORD})
+        assert "验证码" in posted[-1]["body"]["content"]
+        assert grants[-1]["refresh_token"] == ["fixture-rotated-token"]
+        with Session(engine) as db:
+            connection = db.get(OutlookMailSettings, 1)
+            assert connection.encrypted_client_secret != client_secret
+            assert providers.cipher().decrypt(connection.encrypted_refresh_token.encode()) == b"fixture-rotated-token"
+        call(admin, "DELETE", "/admin/email/outlook", 204)
+        restored = call(admin, "GET", "/admin/email", 200)
+        assert restored["outlook"]["sender"] is None and restored["source"] == "admin"
+
+    print("Outlook PKCE, account binding, single-use authorization, token rotation, test email and SMTP fallback passed.")
 
 
 if __name__ == "__main__":
