@@ -144,7 +144,15 @@ export function artifactCard(record, {open, confirm, canConfirm, approved, sampl
   return card;
 }
 
-export function scriptPanel(record, {editable, save, edit, confirm, canConfirm, copy}) {
+function editActions(label, cancel) {
+  const actions = node('div', '', 'studio-actions');
+  const submit = node('button', label, 'studio-button studio-primary');
+  submit.type = 'submit';
+  actions.append(submit, button('取消编辑', cancel));
+  return actions;
+}
+
+export function scriptPanel(record, {editable, save, edit, cancel, confirm, canConfirm, copy}) {
   const body = node('section', '', 'studio-detail');
   const actions = node('div', '', 'studio-actions');
   const segments = record.result.segments;
@@ -161,9 +169,7 @@ export function scriptPanel(record, {editable, save, edit, confirm, canConfirm, 
       form.append(group);
       return fields;
     });
-    const submit = node('button', '保存剧本修改', 'studio-button studio-primary');
-    submit.type = 'submit';
-    form.append(submit);
+    form.append(editActions('保存剧本修改', cancel));
     form.addEventListener('submit', event => {
       event.preventDefault();
       save({segments: inputs.map(fields => ({label: fields.label.control.value, duration: Number(fields.duration.control.value),
@@ -188,7 +194,7 @@ export function scriptPanel(record, {editable, save, edit, confirm, canConfirm, 
   return body;
 }
 
-export function textPanel(record, {edit, editable, save, copy, rewrite, showStoryboard}) {
+export function textPanel(record, {edit, editable, save, cancel, copy, rewrite, showStoryboard}) {
   const body = node('section', '', 'studio-detail');
   const form = node('form', '', 'studio-edit-form');
   const inputs = {};
@@ -209,9 +215,7 @@ export function textPanel(record, {edit, editable, save, copy, rewrite, showStor
     }
   }
   if (edit) {
-    const submit = node('button', '保存文字稿', 'studio-button studio-primary');
-    submit.type = 'submit';
-    form.append(submit);
+    form.append(editActions('保存文字稿', cancel));
     form.addEventListener('submit', event => {
       event.preventDefault();
       save({text: {message: '已保存你的文字修改。', ...Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value]))}});

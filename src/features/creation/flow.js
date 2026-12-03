@@ -354,7 +354,10 @@ export function renderCreationFlow(stream, renderAll) {
       const settings = {edit: flow.edit, editable: editable && idle && item.status === 'ready' ? () => {
         flow.edit = true;
         renderAll();
-      } : null, save: payload => void revise(flow, item, payload, renderAll), confirm: confirmItem, canConfirm: allowed, copy};
+      } : null, cancel: () => {
+        flow.edit = false;
+        renderAll();
+      }, save: payload => void revise(flow, item, payload, renderAll), confirm: confirmItem, canConfirm: allowed, copy};
       const detail = node('div', '', 'milk-card studio-inline-detail');
       detail.id = 'inline-creation-detail';
       if (item.kind === 'script') detail.append(scriptPanel(item, settings));
@@ -368,7 +371,6 @@ export function renderCreationFlow(stream, renderAll) {
       else detail.append(storyboardPanel(item, {...settings, changes, sample: flow.example,
         production: approved && project.storyboard && !flow.example ? stageUrl('production') : null,
         onDispose: dispose => { disposePreview = dispose; }}));
-      if (flow.edit) detail.append(button('取消编辑', () => { flow.edit = false; renderAll(); }));
       stream.append(detail);
     }
     if (project.confirmed_script_id) {
