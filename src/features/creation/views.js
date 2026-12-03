@@ -1,4 +1,5 @@
 import { ASSETS } from '../../data/assets.js';
+import { markdownHtml } from '../../shared/conversation.js';
 
 export const kinds = {script: '剧本', storyboard: '分镜', text: '文字稿'};
 export const copyFields = {voiceover: '口播', subtitles: '字幕', title: '发布标题', caption: '发布配文'};
@@ -8,6 +9,12 @@ export function node(tag, text = '', className = '') {
   const element = document.createElement(tag);
   element.className = className;
   if (text) element.textContent = text;
+  return element;
+}
+
+export function markdown(text, className = '', inline = false) {
+  const element = node(inline ? 'span' : 'div', '', 'director-markdown ' + className);
+  element.innerHTML = markdownHtml(text, inline);
   return element;
 }
 
@@ -104,12 +111,12 @@ export function artifactCard(record, {open, confirm, canConfirm, approved, sampl
   if (result.mock && !sample) top.append(node('span', 'Mock', 'studio-chip'));
   card.append(top);
   if (record.status === 'stale') card.append(node('p', '基于旧版本生成，可查看和比较。', 'studio-subtle'));
-  if (result.message) card.append(node('p', result.message, 'studio-summary'));
+  if (result.message) card.append(markdown(result.message, 'studio-summary'));
   if (record.kind === 'script') {
     const rows = node('div', '', 'studio-snippets');
     for (const item of result.segments.slice(0, 3)) {
       const line = node('div');
-      line.append(node('strong', item.label), node('span', item.voiceover));
+      line.append(node('strong', item.label), markdown(item.voiceover, '', true));
       rows.append(line);
     }
     card.append(node('p', result.segments.length + ' 段 · 约 ' + total(result.segments) + ' 秒', 'studio-subtle'), rows);
@@ -122,7 +129,7 @@ export function artifactCard(record, {open, confirm, canConfirm, approved, sampl
     }
     card.append(node('p', result.shots.length + ' 镜 · ' + total(result.shots) + ' 秒 · ' + (sample ? '示例素材' : '示意画面'), 'studio-subtle'), strip);
   } else {
-    card.append(node('p', result.title || result.caption, 'studio-copy-preview'));
+    card.append(markdown(result.title || result.caption, 'studio-copy-preview'));
   }
   if (changes.length) {
     const list = node('ul', '', 'studio-changes');
@@ -169,8 +176,8 @@ export function scriptPanel(record, {editable, save, edit, confirm, canConfirm, 
   for (const item of segments) {
     const segment = node('article', '', 'studio-segment');
     segment.append(node('span', time(offset) + ' – ' + time(offset + item.duration), 'studio-time'),
-      node('h3', item.label), node('p', item.voiceover));
-    if (item.subtitle) segment.append(node('p', '字幕 · ' + item.subtitle, 'studio-subtle'));
+      node('h3', item.label), markdown(item.voiceover));
+    if (item.subtitle) segment.append(markdown('字幕 · ' + item.subtitle, 'studio-subtle'));
     offset += item.duration;
     body.append(segment);
   }
@@ -197,7 +204,7 @@ export function textPanel(record, {edit, editable, save, copy, rewrite, showStor
       actions.append(button('复制', () => copy(record.result[key])));
       if (rewrite) actions.append(button('请导演改写', () => rewrite(key)));
       head.append(node('h3', label), actions);
-      section.append(head, node('p', record.result[key]));
+      section.append(head, markdown(record.result[key]));
       body.append(section);
     }
   }
@@ -268,8 +275,8 @@ export function storyboardPanel(record, {sample, canConfirm, confirm, production
     const copy = node('div', '', 'studio-preview-copy');
     copy.append(node('span', time(offsets[index]) + ' – ' + time(offsets[index] + shot.duration), 'studio-time'),
       node('h3', '第 ' + (index + 1) + ' 镜 · ' + shot.role),
-      node('p', shot.image_prompt || shot.prompt || shot.lighting),
-      node('p', '口播 · ' + shot.script),
+      markdown(shot.image_prompt || shot.prompt || shot.lighting),
+      markdown(shot.script),
       node('p', [shot.shotSize, shot.cameraMotion, sample ? '示例素材' : '示意画面'].filter(Boolean).join(' · '), 'studio-subtle'));
     preview.replaceChildren(thumbnail(shot, 'studio-preview-image'), copy);
   }

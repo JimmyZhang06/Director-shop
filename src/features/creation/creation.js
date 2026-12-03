@@ -1,9 +1,10 @@
 import { auth } from '../../services/auth-api.js';
 import { creation, projects } from '../../services/project-api.js';
 import { ASSETS } from '../../data/assets.js';
+import { bindEnterToSend, thinkingIndicator } from '../../shared/conversation.js';
 import { appendExample, generateExample, loadExample, sampleScript, saveExample } from './example.js';
 import {
-  artifactCard, briefFields, button, copyFields, field, kinds, link, node, scriptChanges,
+  artifactCard, briefFields, button, copyFields, field, kinds, link, markdown, node, scriptChanges,
   scriptPanel, storyboardChanges, storyboardPanel, textPanel,
 } from './views.js';
 import './creation.css';
@@ -18,7 +19,8 @@ export function mountCreation(root) {
   const sample = /^\/example\/?$/.test(location.pathname);
   const state = {project: sample ? loadExample() : null, user: null, workspaces: [], workspace: '', recent: [],
     loading: true, operation: '', notice: '', error: false, mode: 'script', selected: null, panelOpen: false,
-    edit: false, field: null, products: [], selectedProducts: [], attempt: null, sent: ''};
+    edit: false, field: null, products: [], selectedProducts: [], attempt: null, sent: '',
+    briefOpen: false, thinking: false};
   let previewDispose = () => {};
   let pollTimer;
   let listSequence = 0;
@@ -30,6 +32,7 @@ export function mountCreation(root) {
   const header = node('div', '', 'studio-thread-header');
   const thread = node('div', '', 'studio-thread');
   const panel = node('aside', '', 'studio-panel');
+  panel.id = 'studio-project-panel';
   const compose = node('form', '', 'studio-composer');
   const input = node('textarea');
   const composeOptions = node('div', '', 'studio-composer-options');
@@ -103,6 +106,7 @@ export function mountCreation(root) {
     state.attempt = null;
     state.edit = false;
     state.panelOpen = false;
+    state.briefOpen = false;
     state.mode = 'script';
     state.field = null;
     input.value = '';
@@ -115,6 +119,9 @@ export function mountCreation(root) {
         if (sequence !== pageSequence) return;
         const changedWorkspace = state.workspace !== project.workspace_id || !state.recent.length;
         setProject(project);
+        if (!push && new URLSearchParams(location.search).get('panel') === 'brief') {
+          state.briefOpen = state.panelOpen = true;
+        }
         if (changedWorkspace) void fetchWorkspace(project.workspace_id);
       }
     } catch (error) {
@@ -123,12 +130,14 @@ export function mountCreation(root) {
       if (sequence === pageSequence) {
         state.loading = false;
         render();
+        if (pending()) scrollThread();
       }
     }
   }
 
   function openPanel(record) {
     state.selected = record.id;
+    state.briefOpen = false;
     state.panelOpen = true;
     state.edit = false;
     render();
@@ -165,11 +174,13 @@ export function mountCreation(root) {
     input.focus();
   }
 
-  async function doWork(label, work) {
+  async function doWork(label, work, thinking = false) {
     if (busy()) return;
     note('');
     state.operation = label;
+    state.thinking = thinking;
     render();
+    if (thinking) scrollThread();
     try {
       await work();
     } catch (error) {
@@ -179,6 +190,7 @@ export function mountCreation(root) {
       }
     } finally {
       state.operation = '';
+      state.thinking = false;
       state.sent = '';
       render();
       scrollThread();
@@ -205,6 +217,7 @@ export function mountCreation(root) {
 
   async function performGeneration(kind, instruction, specificField, show) {
     if (sample) {
+      await new Promise(resolve => setTimeout(resolve, 500));
       setProject(generateExample(state.project, kind, instruction, specificField));
       state.selected = latest(kind).id;
       state.panelOpen = show;
@@ -252,16 +265,18 @@ export function mountCreation(root) {
     state.mode = kind;
     state.field = specificField;
     state.sent = instruction;
-    return doWork('正在生成' + kinds[kind] + '…', async () => {
+    return doWork('导演正在生成' + kinds[kind] + '…', async () => {
+      state.briefOpen = false;
       if (!state.project) {
         await startCloud(instruction);
         input.value = '';
         instruction = '';
         state.sent = '';
         render();
+        scrollThread();
       }
       await performGeneration(kind, instruction, specificField, show);
-    });
+    }, true);
   }
 
   function choose(kind) {
@@ -393,11 +408,12 @@ export function mountCreation(root) {
   }
 
   function detailCard(project) {
-    const brief = node('details', '', 'studio-brief');
-    brief.append(node('summary', '创作简报'));
+    const brief = node('section', '', 'studio-brief');
     if (!canWrite()) {
-      for (const [key, label] of Object.entries(briefFields)) {
-        if (project.brief[key]) brief.append(node('p', label + ' · ' + project.brief[key]));
+      const data = Object.entries(briefFields).filter(([key]) => project.brief[key]);
+      if (!data.length) brief.append(node('p', '这个项目还没有填写简报。'));
+      for (const [key, label] of data) {
+        brief.append(node('p', label + ' · ' + project.brief[key]));
       }
       return brief;
     }
@@ -425,7 +441,7 @@ export function mountCreation(root) {
 
   function question(record) {
     const box = node('div', '', 'studio-question');
-    box.append(node('p', record.result.question));
+    box.append(markdown(record.result.question));
     const actions = node('div', '', 'studio-actions');
     for (const option of record.result.options) {
       const action = button(option, () => void request('script', option));
@@ -439,6 +455,18 @@ export function mountCreation(root) {
   function renderThread() {
     const project = state.project;
     header.replaceChildren(node('strong', project?.title || '导演对话'));
+    if (project) {
+      const brief = button('项目简报', () => {
+        state.briefOpen = !state.briefOpen;
+        state.panelOpen = state.briefOpen;
+        state.edit = false;
+        render();
+        if (state.briefOpen) panel.querySelector('h2').focus();
+      });
+      brief.setAttribute('aria-controls', panel.id);
+      brief.setAttribute('aria-expanded', String(state.briefOpen));
+      header.append(brief);
+    }
     if (project?.storyboard && !sample) header.append(link('制作工作台', workbenchPath(project.id)));
     const open = selected();
     if (open) header.append(button('查看成果', () => openPanel(open)));
@@ -448,11 +476,10 @@ export function mountCreation(root) {
     else if (!project) {
       thread.append(welcome());
       if (state.sent) thread.append(node('p', state.sent, 'studio-user-note'));
-      if (state.operation) thread.append(node('p', state.operation, 'studio-progress'));
+      if (state.thinking) thread.append(thinkingIndicator(state.operation));
     }
     else {
       if (project.idea) thread.append(node('p', project.idea, 'studio-user-note'));
-      thread.append(detailCard(project));
       if (sample) {
         const copySample = state.user ? button('用这个示例新建项目', () => void doWork('正在复制到云端…', () =>
           startCloud(loadExample().idea, sampleScript(project.records.find(item => item.id === 'example-script'))))) :
@@ -497,9 +524,8 @@ export function mountCreation(root) {
       }
       const active = pending();
       if (state.sent && !active) thread.append(node('p', state.sent, 'studio-user-note'));
-      if (state.operation || active) {
-        thread.append(node('p', state.operation || '正在生成' + kinds[active.kind] + '…', 'studio-progress'));
-      }
+      if (state.thinking || active) thread.append(thinkingIndicator(state.operation || '导演正在生成' + kinds[active.kind] + '…'));
+      else if (state.operation) thread.append(node('p', state.operation, 'studio-progress'));
     }
     thread.scrollTop = scroll;
   }
@@ -509,8 +535,17 @@ export function mountCreation(root) {
     previewDispose = () => {};
     shell.classList.toggle('is-panel-open', state.panelOpen);
     const toolbar = node('div', '', 'studio-panel-toolbar');
-    toolbar.append(node('h2', '成果预览'), button('返回对话', () => { state.panelOpen = false; render(); }));
+    const title = node('h2', state.briefOpen ? '项目简报' : '成果预览');
+    title.tabIndex = -1;
+    toolbar.append(title, button('返回对话', () => {
+      state.panelOpen = state.briefOpen = false;
+      render();
+    }));
     panel.replaceChildren(toolbar);
+    if (state.briefOpen && state.project) {
+      panel.append(detailCard(state.project));
+      return;
+    }
     const record = selected();
     if (!record || record.result?.question) {
       panel.append(node('p', '生成后，可以在这里查看完整剧本、逐镜预览和文字稿。', 'studio-empty studio-subtle'));
@@ -618,12 +653,7 @@ export function mountCreation(root) {
     if (!instruction || input.disabled) return;
     void request(state.mode, instruction, state.field);
   });
-  input.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      compose.requestSubmit();
-    }
-  });
+  bindEnterToSend(input, () => compose.requestSubmit());
   window.addEventListener('popstate', () => { if (!sample) void openProject(location.pathname.split('/')[2], false); });
   render();
   auth.me().then(async user => {

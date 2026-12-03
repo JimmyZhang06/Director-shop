@@ -8,6 +8,7 @@ import { stopPlayback, initProduction } from './features/production/production.j
 import { initVoice } from './features/voice/voice.js';
 
 import './styles/main.css';
+import './shared/conversation.css';
 import { mountShell } from './app/shell.js';
 import { initCustomSelects } from './shared/select.js';
 import { initMobileTools } from './features/panels/mobile-tools.js';

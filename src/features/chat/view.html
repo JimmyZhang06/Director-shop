@@ -21,8 +21,8 @@
           <h1 class="font-serif text-2xl sm:text-[27px] text-ink-primary font-normal leading-[1.42] tracking-tight">
             清晨好，今天想为你的小店拍一支怎样的短片？
           </h1>
-          <p class="text-sm text-ink-secondary mt-2.5 leading-[1.8] font-light">
-            不用懂剪辑或镜头术语。像和朋友聊天一样说说今天的新品或店里光影，或直接点右下角语音告诉我——我会先整理简报与分镜，经你确认后再产出视频。
+          <p class="text-base text-ink-secondary mt-2.5 leading-[1.8]">
+            像聊天一样说说今天的新品或店里的光影。你可以查看分镜、调整脚本，再决定是否生成视频。
           </p>
         </div>
 
@@ -35,7 +35,18 @@
         </div>
       </section>
 
-      <!-- Conversation + Creative Brief + Storyboard Stream -->
+      <div class="px-2">
+        <details id="chatProjectBrief" class="text-base text-ink-primary">
+          <summary class="cursor-pointer font-medium">示例简报</summary>
+          <dl class="grid gap-2 sm:grid-cols-2 pt-3">
+            <div><dt class="text-sm text-ink-secondary">创作目标</dt><dd data-brief="goal"></dd></div>
+            <div><dt class="text-sm text-ink-secondary">发布平台</dt><dd data-brief="platform"></dd></div>
+            <div><dt class="text-sm text-ink-secondary">光影调性</dt><dd data-brief="tone"></dd></div>
+            <div><dt class="text-sm text-ink-secondary">避坑提醒</dt><dd data-brief="avoid"></dd></div>
+          </dl>
+        </details>
+        <a id="chatCloudBrief" hidden class="text-base font-medium text-ink-primary underline">项目简报</a>
+      </div>
       <div id="chatStream" class="space-y-5"></div>
 
     </div>
@@ -48,7 +59,7 @@
         <button data-bubble="reference" class="bubble-trigger w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-ink-primary/5 flex items-center justify-center transition-colors shrink-0" title="上传或查看参考视频拆解">
           <i data-lucide="paperclip" class="w-[18px] h-[18px]"></i>
         </button>
-        <textarea id="chatInput" rows="1" enterkeyhint="send" aria-label="导演聊天输入" placeholder="今天想拍什么？" class="min-w-0 flex-1 bg-transparent border-0 outline-none resize-none text-sm text-ink-primary placeholder-ink-muted py-2 max-h-24 leading-relaxed"></textarea>
+        <textarea id="chatInput" rows="1" enterkeyhint="send" aria-label="导演聊天输入" placeholder="今天想拍什么？" class="min-w-0 flex-1 bg-transparent border-0 outline-none resize-none text-base text-ink-primary placeholder-ink-muted py-2 max-h-24 leading-relaxed"></textarea>
 
         <div class="flex items-center gap-2 shrink-0 pr-0.5">
           <!-- Bare Microphone Icon for Quick Speech-to-Text Dictation -->

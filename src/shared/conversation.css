@@ -1,0 +1,51 @@
+.director-markdown { min-width: 0; line-height: 1.72; overflow-wrap: anywhere; }
+.director-markdown > * + * { margin-top: .65em; }
+.director-markdown :is(h1, h2, h3, h4, h5, h6) { font-weight: 700; line-height: 1.4; }
+.director-markdown h1 { font-size: 1.4em; }
+.director-markdown h2 { font-size: 1.25em; }
+.director-markdown h3 { font-size: 1.12em; }
+.director-markdown :is(ul, ol) { padding-inline-start: 1.5em; }
+.director-markdown ul { list-style: disc; }
+.director-markdown ol { list-style: decimal; }
+.director-markdown li + li { margin-top: .2em; }
+.director-markdown a { text-decoration: underline; text-underline-offset: .16em; font-weight: 600; }
+.director-markdown blockquote { border-inline-start: 3px solid #929e90; padding-inline-start: .75em; }
+.director-markdown :is(pre, code) { background: #858d7821; border-radius: 5px; }
+.director-markdown code { padding: .14em .3em; font-size: .9em; }
+.director-markdown pre { padding: .7em; overflow: auto; }
+.director-markdown pre code { padding: 0; background: transparent; }
+.director-markdown table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; }
+.director-markdown th, .director-markdown td { padding: .4em .65em; border: 1px solid #858d7866; }
+
+.director-thinking {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 15px 8px 9px;
+  border: 1px solid #d7e0da;
+  border-radius: 99px;
+  background: #fbfdfa;
+  color: #3c514a;
+  font-size: .94rem;
+  font-weight: 600;
+}
+.director-thinking-orb {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 31% 27%, #f8fadd, transparent 42%),
+    radial-gradient(circle at 72% 30%, #94d2f9, transparent 58%),
+    radial-gradient(circle at 24% 79%, #d6abe8, transparent 65%), #5a9e86;
+  box-shadow: inset -3px -4px 7px #345c735c, 0 0 10px #9ec8bc88;
+  animation: director-orbit 2.2s ease-in-out infinite;
+}
+@keyframes director-orbit {
+  0%, 100% { transform: rotate(0deg) scale(.9); }
+  50% { transform: rotate(180deg) scale(1.03); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .director-thinking-orb { animation: none; }
+}

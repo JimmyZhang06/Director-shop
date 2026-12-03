@@ -1,19 +1,29 @@
 import { state } from '../../app/state.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
+import { bindEnterToSend, markdownHtml, thinkingIndicator } from '../../shared/conversation.js';
 import { getTotalDuration } from '../storyboard/model.js';
 import { applyDirectorInstruction } from '../storyboard/director.js';
-import { sendCloudChat } from '../projects/cloud.js';
+import { canLeaveCloudProject, sendCloudChat } from '../projects/cloud.js';
 import { openConfirmModal } from '../production/production.js';
+
+let pendingMessage = null;
 
 export function renderChat(renderAll) {
   const stream = document.getElementById('chatStream');
   const totalDur = getTotalDuration();
+  const latestBoard = state.messages.findLastIndex(message => message.showCards);
+  const brief = document.getElementById('chatProjectBrief');
+  const cloudBrief = document.getElementById('chatCloudBrief');
+  brief.hidden = Boolean(state.cloudProject);
+  cloudBrief.hidden = !state.cloudProject;
+  if (state.cloudProject) cloudBrief.href = '/create/' + encodeURIComponent(state.cloudProject.id) + '?panel=brief';
+  for (const item of brief.querySelectorAll('[data-brief]')) item.textContent = state.brief[item.dataset.brief];
 
-  stream.innerHTML = state.messages.map(m => {
+  stream.innerHTML = state.messages.map((m, index) => {
     if (m.role === 'user') {
       return `
         <div class="flex justify-end animate-fade">
-          <div class="max-w-lg milk-pill rounded-[22px] rounded-tr-md px-5 py-3.5 text-sm text-ink-primary leading-relaxed">
+          <div class="max-w-lg milk-pill rounded-[22px] rounded-tr-md px-5 py-3.5 text-base text-ink-primary leading-relaxed whitespace-pre-wrap break-words">
             ${escapeHtml(m.text)}
           </div>
         </div>
@@ -21,56 +31,34 @@ export function renderChat(renderAll) {
     }
 
     let cardsHtml = '';
-    if (m.showCards) {
+    if (index === latestBoard) {
       const shotCards = state.shots.map(s => `
         <div data-jump-shot="${s.id}" class="group cursor-pointer flex flex-col">
           <div class="relative aspect-[3/4] rounded-[18px] overflow-hidden bg-white/60 shadow-md border border-white/80">
-            <img src="${s.image}" alt="${escapeHtml(s.code)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
-            <div class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/85 backdrop-blur-md text-[10px] font-mono text-ink-primary">${escapeHtml(s.code)} · ${s.duration}s</div>
+            <img src="${escapeHtml(s.image)}" alt="${escapeHtml(s.code)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
+            <div class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/85 backdrop-blur-md text-xs font-mono text-ink-primary">${escapeHtml(s.code)} · ${s.duration}s</div>
           </div>
           <div class="pt-2.5 px-0.5">
-            <div class="text-[11px] text-warm-accent">${escapeHtml(s.role)} · ${escapeHtml(s.cameraMotion)}</div>
-            <p class="text-xs text-ink-primary leading-[1.65] mt-1 font-serif">“${escapeHtml(s.script)}”</p>
+            <div class="text-sm text-warm-accent">${escapeHtml(s.role)} · ${escapeHtml(s.cameraMotion)}</div>
+            <div class="director-markdown text-base text-ink-primary mt-1 font-serif">${markdownHtml(s.script)}</div>
           </div>
         </div>
       `).join('');
 
       cardsHtml = `
         <div class="mt-4 space-y-4">
-          <!-- Creative Brief Confirmation Card (PRD Section 5.3) -->
-          <div class="milk-card rounded-[24px] p-5">
-            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-ink-primary/8">
-              <div>
-                <div class="text-[10px] font-mono tracking-wider text-ink-muted">CREATIVE BRIEF · 创意简报</div>
-                <div class="font-serif text-base text-ink-primary mt-0.5">${escapeHtml(state.brief.goal)}</div>
-              </div>
-              <button id="btnConfirmBrief" class="px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                state.briefConfirmed
-                  ? 'bg-warm-sage/15 text-warm-sage border border-warm-sage/35'
-                  : 'bg-ink-primary text-white hover:opacity-90'
-              }">
-                ${state.briefConfirmed ? '✓ Brief 已确认' : '确认简报'}
-              </button>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 text-xs">
-              <div><span class="text-ink-muted block text-[10px] font-mono">发布平台</span><span class="text-ink-primary mt-0.5 block">${escapeHtml(state.brief.platform)}</span></div>
-              <div><span class="text-ink-muted block text-[10px] font-mono">光影调性</span><span class="text-ink-primary mt-0.5 block">${escapeHtml(state.brief.tone)}</span></div>
-              <div><span class="text-ink-muted block text-[10px] font-mono">避坑提醒</span><span class="text-ink-primary mt-0.5 block">${escapeHtml(state.brief.avoid)}</span></div>
-            </div>
-          </div>
-
           <!-- Storyboard & Script Inline Card -->
           <div class="milk-card rounded-[26px] p-5 sm:p-6">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-ink-primary/8">
               <div>
-                <div class="text-[11px] font-mono text-ink-muted">${escapeHtml(state.storyboardVersion)} · 共 ${state.shots.length} 镜 · ${totalDur} 秒</div>
-                <h2 class="font-serif text-lg text-ink-primary font-normal mt-0.5">${escapeHtml(state.projectTitle)}</h2>
+                <div class="text-sm font-mono text-ink-muted">${escapeHtml(state.storyboardVersion)} · 共 ${state.shots.length} 镜 · ${totalDur} 秒</div>
+                <h2 class="font-serif text-xl text-ink-primary font-normal mt-0.5">${escapeHtml(state.projectTitle)}</h2>
               </div>
-              <div class="flex items-center gap-2">
-                <button id="btnChatGoEditor" class="px-4 py-2 rounded-full bg-white/85 hover:bg-white border border-ink-primary/10 text-xs text-ink-primary transition-colors">
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="btnChatGoEditor" class="px-4 py-2 rounded-full bg-white/85 hover:bg-white border border-ink-primary/10 text-sm text-ink-primary transition-colors">
                   去微调分镜和脚本
                 </button>
-                <button id="btnChatGoProduce" class="px-4 py-2 rounded-full voice-orb text-white text-xs font-medium">
+                <button id="btnChatGoProduce" class="px-4 py-2 rounded-full voice-orb text-white text-sm font-medium">
                   满意，生成视频
                 </button>
               </div>
@@ -90,19 +78,19 @@ export function renderChat(renderAll) {
             <span class="w-1.5 h-1.5 rounded-full bg-warm-accent"></span>
             <span class="text-xs font-medium text-ink-primary">小店导演</span>
           </div>
-          <p class="text-sm text-ink-primary/90 leading-[1.8] whitespace-pre-line">${escapeHtml(m.text)}</p>
+          <div class="director-markdown text-base text-ink-primary/90">${markdownHtml(m.text)}</div>
         </div>
         ${cardsHtml}
       </div>
     `;
   }).join('');
 
-  const briefBtn = document.getElementById('btnConfirmBrief');
-  if (briefBtn) briefBtn.addEventListener('click', () => {
-    state.briefConfirmed = true;
-    renderChat(renderAll);
-    showToast('Creative Brief 已确认');
-  });
+  if (pendingMessage && pendingMessage.project === state.cloudProject) {
+    const sent = document.createElement('p');
+    sent.className = 'ml-auto max-w-lg milk-pill rounded-[22px] px-5 py-3.5 text-base whitespace-pre-wrap break-words';
+    sent.textContent = pendingMessage.text;
+    stream.append(sent, thinkingIndicator('导演正在思考…'));
+  }
   const goEd = document.getElementById('btnChatGoEditor');
   if (goEd) goEd.addEventListener('click', () => { state.stage = 'editor'; renderAll(); });
   const goPr = document.getElementById('btnChatGoProduce');
@@ -118,6 +106,10 @@ export function renderChat(renderAll) {
 }
 
 export function initChat(renderAll) {
+  document.getElementById('chatCloudBrief').addEventListener('click', event => {
+    if (!canLeaveCloudProject()) event.preventDefault();
+  });
+
   function syncComposerActionBtn() {
     const input = document.getElementById('chatInput');
     const voiceBtn = document.getElementById('btnOpenVoice');
@@ -136,18 +128,22 @@ export function initChat(renderAll) {
     if (state.cloudProject) {
       input.disabled = true;
       const send = document.getElementById('btnSendChat');
+      const scroller = document.getElementById('chatScroll');
       send.disabled = true;
+      pendingMessage = {project: state.cloudProject, text};
+      renderChat(renderAll);
+      scroller.scrollTop = scroller.scrollHeight;
       try {
         await sendCloudChat(text);
         input.value = '';
-        renderAll();
-        const scroller = document.getElementById('chatScroll');
-        scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
       } catch (error) {
         showToast(error.message);
       } finally {
+        pendingMessage = null;
         input.disabled = send.disabled = false;
         syncComposerActionBtn();
+        renderAll();
+        scroller.scrollTop = scroller.scrollHeight;
       }
       return;
     }
@@ -162,9 +158,7 @@ export function initChat(renderAll) {
   }
   document.getElementById('btnSendChat').addEventListener('click', sendChat);
   document.getElementById('chatInput').addEventListener('input', syncComposerActionBtn);
-  document.getElementById('chatInput').addEventListener('keydown', e => {
-    if (!e.isComposing && e.keyCode !== 229 && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
-  });
+  bindEnterToSend(document.getElementById('chatInput'), sendChat);
 
   // Quick mic dictation button inside pill composer
   let quickDictating = false;

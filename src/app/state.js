@@ -14,7 +14,6 @@ export const state = {
   shopAvoid: '不要浮夸推销口吻，保持真实克制与商品细节一致。',
   projectTitle: PRESETS.cafe.projectTitle,
   brief: { ...PRESETS.cafe.brief },
-  briefConfirmed: false,
   budgetUsed: 0,
   storyboardVersion: 'v1.1',
   versions: [],
@@ -48,7 +47,6 @@ export function loadPreset(key) {
   state.shopName = p.shopName;
   state.projectTitle = p.projectTitle;
   state.brief = { ...p.brief };
-  state.briefConfirmed = false;
   state.contextItems[0].title = `${p.shopName} · 品牌调性`;
   state.contextItems[0].detail = p.brief.tone;
   state.shots = JSON.parse(JSON.stringify(p.shots));
