@@ -102,6 +102,34 @@ def main():
 
     print("Persisted encrypted SMTP, legacy SMTP, permissions, tests, verification, reset and safe diagnostics passed.")
 
+    qq_address = "director-fixture@qq.com"
+    qq = {"host": "smtp.qq.com", "port": 465, "username": qq_address, "sender": qq_address}
+    with (
+        patch.object(config, "SMTP_ALLOWED_HOSTS", "smtp.qq.com,smtp.resend.com"),
+        patch.object(mail.smtplib, "SMTP_SSL") as tls_transport,
+        patch.object(mail.smtplib, "SMTP") as starttls_transport,
+    ):
+        assert call(admin, "GET", "/admin/email", 200)["ports_by_host"] == {
+            "smtp.qq.com": [465], "smtp.resend.com": [587, 2587],
+        }
+        call(admin, "PUT", "/admin/email", 422, {**draft, "port": 465, "password": SMTP_PASSWORD})
+        call(admin, "PUT", "/admin/email", 422, {**qq, "port": 587, "password": SMTP_PASSWORD})
+        call(admin, "PUT", "/admin/email", 422, qq)
+        saved = call(admin, "PUT", "/admin/email", 200, {**qq, "password": SMTP_PASSWORD})
+        assert saved["host"] == qq["host"] and saved["port"] == 465 and not saved["starttls"]
+        assert SMTP_PASSWORD not in str(saved)
+        assert call(admin, "PUT", "/admin/email", 200, qq) == saved
+        assert call(admin, "POST", "/admin/email/test", 200) == {"ok": True}
+        connection = tls_transport.return_value.__enter__.return_value
+        assert tls_transport.call_args.args == ("smtp.qq.com", 465)
+        assert tls_transport.call_args.kwargs["context"].check_hostname
+        connection.starttls.assert_not_called()
+        starttls_transport.assert_not_called()
+        connection.login.assert_called_once_with(qq_address, SMTP_PASSWORD)
+        assert last_message(connection)["From"] == qq_address and last_message(connection)["To"] == address
+
+    print("QQ Mail host and port selection, encrypted authorization code and implicit TLS passed.")
+
     sender = "director-fixture@outlook.com"
     client_id = str(uuid4())
     client_secret = "fixture-outlook-secret"

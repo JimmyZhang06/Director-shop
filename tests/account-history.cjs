@@ -56,6 +56,7 @@ async function check(browser, width) {
   let loginAttempts = 0;
   let sessionInterruptions = 1;
   let outlookSender = null;
+  let smtpSettings = {configured: false, source: 'environment', host: '', port: 587, sender: '', username: null, password_set: false};
   let identity = {...user, display_name: null};
   let shop = {shop_name: '初始店名'};
   let products = [{id: 'p1', name: '手冲咖啡', status: 'active', asset_ids: []}];
@@ -88,11 +89,20 @@ async function check(browser, width) {
         return send(identity);
       }
       if (pathname.endsWith('/admin/me')) return send({role: 'platform_super_admin'});
-      if (pathname.endsWith('/admin/email')) return send({
-        configured: false, source: 'environment', host: '', port: 587, sender: '', username: null,
-        password_set: false, allowed_hosts: ['smtp.resend.com'], allowed_ports: [587],
-        outlook: {redirect_uri: origin + '/admin/email', sender: outlookSender, client_id: null},
-      });
+      if (pathname.endsWith('/admin/email')) {
+        if (request.method() === 'PUT') {
+          const {password, ...connection} = request.postDataJSON();
+          if (connection.host !== 'smtp.qq.com' || connection.port !== 465 ||
+            connection.username !== 'fixture@qq.com' || connection.sender !== 'fixture@qq.com' ||
+            password !== 'fixture-qq-authorization') return send({}, 422);
+          smtpSettings = {configured: true, source: 'admin', password_set: true, ...connection};
+        }
+        return send({...smtpSettings,
+          allowed_hosts: ['smtp.resend.com', 'smtp.qq.com'], allowed_ports: [587, 2587],
+          ports_by_host: {'smtp.qq.com': [465], 'smtp.resend.com': [587, 2587]},
+          outlook: {redirect_uri: origin + '/admin/email', sender: outlookSender, client_id: null},
+        });
+      }
       if (pathname.endsWith('/admin/email/outlook/connect')) {
         const payload = request.postDataJSON();
         if (payload.code !== 'fixture-code' || payload.state !== 'fixture-state') return send({}, 400);
@@ -326,6 +336,19 @@ async function check(browser, width) {
     }
     await page.goto(origin + '/admin/email');
     await page.getByRole('button', {name: '连接 Outlook', exact: true}).waitFor();
+    const smtp = page.locator('section').filter({has: page.getByRole('heading', {name: 'SMTP 配置'})});
+    const provider = smtp.getByRole('combobox', {name: 'SMTP 服务商'});
+    await provider.click();
+    await page.getByRole('option', {name: 'QQ 邮箱', exact: true}).click();
+    await smtp.getByRole('combobox', {name: 'SMTP 端口'}).getByText('465 · SSL/TLS').waitFor();
+    assert.ok(await smtp.getByLabel('SMTP 用户名').isHidden());
+    await smtp.getByLabel('发件地址').fill('fixture@qq.com');
+    await smtp.locator('input[name=password]').fill('fixture-qq-authorization');
+    await smtp.getByRole('button', {name: '保存', exact: true}).click();
+    await page.getByText('SMTP 配置已保存，可以发送测试邮件。').waitFor();
+    assert.equal(await smtp.getByLabel('发件地址').inputValue(), 'fixture@qq.com');
+    assert.equal(await smtp.locator('input[name=password]').inputValue(), '');
+    assert.ok(await page.getByRole('button', {name: '发送测试邮件到当前账号'}).isEnabled());
     await page.goto(origin + '/');
     await page.goto(origin + '/admin/email#code=fixture-code&state=fixture-state');
     await page.getByText('已连接 shop@example.test', {exact: true}).waitFor();

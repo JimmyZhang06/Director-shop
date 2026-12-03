@@ -609,7 +609,8 @@ export async function mountAdmin(root) {
   function renderEmail() {
     setHeading('邮件服务', '配置邮箱注册与密码重置使用的发信地址。');
     const { configured, source, host, port, sender, username, password_set: passwordSet,
-      allowed_hosts: hosts, allowed_ports: ports, outlook } = data.email;
+      allowed_hosts: hosts, allowed_ports: ports, ports_by_host: portsByHost, outlook } = data.email;
+    const panel = section();
     if (outlook) {
       const outlookPanel = section();
       outlookPanel.classList.add('admin-editor');
@@ -637,37 +638,58 @@ export async function mountAdmin(root) {
         outlookPanel.append(disconnect);
       }
     }
-    const panel = section();
     panel.classList.add('admin-editor');
     panel.append(node('h2', 'SMTP 配置', 'admin-panel-title'));
     if (hosts.length) editForm(panel, '', form => {
-      const reuseConnection = hosts.includes(host) && ports.includes(port);
-      const hostChoices = Object.fromEntries(hosts.map(item => [item, item]));
-      const portChoices = Object.fromEntries(ports.map(item => [item, `${item} · STARTTLS`]));
-      const server = field(form, 'host', 'SMTP 主机', { choices: hostChoices, value: reuseConnection ? host : hosts[0] });
-      const serverPort = field(form, 'port', 'SMTP 端口', { choices: portChoices, value: reuseConnection ? port : ports[0] });
-      const user = field(form, 'username', 'SMTP 用户名', {
-        value: reuseConnection ? username : server.value === 'smtp.resend.com' ? 'resend' : '', maxLength: 320,
-      });
+      const qqHost = 'smtp.qq.com';
+      const portOptions = selectedHost => portsByHost?.[selectedHost] ?? ports;
+      const reuseConnection = hosts.includes(host) && portOptions(host).includes(port);
+      const hostChoices = Object.fromEntries(hosts.map(item => [item, item === qqHost ? 'QQ 邮箱' : item]));
+      const server = field(form, 'host', 'SMTP 服务商', { choices: hostChoices, value: reuseConnection ? host : hosts[0] });
+      const serverPort = field(form, 'port', 'SMTP 端口', { choices: {} });
+      const user = field(form, 'username', 'SMTP 用户名', { maxLength: 320 });
       const key = field(form, 'password', 'SMTP 授权码', { type: 'password', maxLength: 4096 });
       const hint = node('small', '', 'admin-muted');
       key.closest('label').append(hint);
-      field(form, 'sender', '发件地址', { type: 'email', value: reuseConnection ? sender : '', placeholder: 'no-reply@example.com', wide: true });
+      const from = field(form, 'sender', '发件地址', { type: 'email', wide: true });
+      const userLabel = user.closest('label');
 
       function updateKey() {
-        const retained = passwordSet && server.value === host && Number(serverPort.value) === port && user.value.trim() === username;
+        const login = server.value === qqHost ? from.value : user.value;
+        const retained = passwordSet && server.value === host && Number(serverPort.value) === port && login.trim() === username;
         key.required = !retained;
         key.placeholder = retained ? '••••••••' : '';
-        hint.textContent = retained ? '留空保留已设置的授权码。' : '填写服务商提供的 SMTP 授权码或 API Key。';
+        hint.textContent = retained ? '留空保留已设置的授权码。'
+          : server.value === qqHost ? '在 QQ 邮箱设置中开启 SMTP 并生成授权码。'
+          : '填写服务商提供的 SMTP 授权码或 API Key。';
       }
-      server.addEventListener('change', updateKey);
+
+      function selectServer() {
+        const qq = server.value === qqHost;
+        const saved = reuseConnection && server.value === host;
+        const options = portOptions(server.value);
+        setOptions(serverPort, Object.fromEntries(options.map(item =>
+          [item, item === 465 ? '465 · SSL/TLS' : `${item} · STARTTLS`])), saved ? port : options[0]);
+        userLabel.hidden = user.disabled = qq;
+        user.value = saved ? username ?? '' : server.value === 'smtp.resend.com' ? 'resend' : '';
+        from.placeholder = qq ? '你的 QQ 邮箱地址' : 'no-reply@example.com';
+        from.value = saved ? sender : '';
+        key.value = '';
+        updateKey();
+      }
+      selectServer();
+      server.addEventListener('change', selectServer);
       serverPort.addEventListener('change', updateKey);
       user.addEventListener('input', updateKey);
-      updateKey();
-      return values => ({
-        host: values.get('host'), port: Number(values.get('port')), username: values.get('username'),
-        sender: values.get('sender'), password: values.get('password') || null,
-      });
+      from.addEventListener('input', updateKey);
+      return values => {
+        const address = values.get('sender').trim();
+        return {
+          host: server.value, port: Number(values.get('port')), sender: address,
+          username: server.value === qqHost ? address : values.get('username'),
+          password: values.get('password') || null,
+        };
+      };
     }, body => admin.save('email', body).then(() => 'SMTP 配置已保存，可以发送测试邮件。'), pages.email.path);
     else panel.append(node('p', '服务器尚未批准可在后台配置的 SMTP 主机。', 'admin-muted'));
 

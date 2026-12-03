@@ -11,6 +11,8 @@ from .models import EmailSettings, OutlookMailSettings
 
 
 MANAGED_PORTS = (587, 2587)
+QQ_HOST = "smtp.qq.com"
+IMPLICIT_TLS_PORT = 465
 
 
 @dataclass(frozen=True)
@@ -32,9 +34,14 @@ def allowed_hosts():
     return sorted({host.strip().lower().rstrip(".") for host in config.SMTP_ALLOWED_HOSTS.split(",") if host.strip()})
 
 
+def managed_ports(host):
+    return (IMPLICIT_TLS_PORT,) if host == QQ_HOST else MANAGED_PORTS
+
+
 def settings(stored=None):
     if stored is not None:
-        return SmtpSettings(stored.host, stored.port, stored.username, stored.sender, True, stored.encrypted_password, True)
+        return SmtpSettings(stored.host, stored.port, stored.username, stored.sender,
+                            stored.port != IMPLICIT_TLS_PORT, stored.encrypted_password, True)
     return SmtpSettings(config.SMTP_HOST, config.SMTP_PORT, config.SMTP_USERNAME, config.EMAIL_FROM,
                         config.SMTP_STARTTLS, config.SMTP_PASSWORD)
 
@@ -66,15 +73,18 @@ def send_message(smtp_settings: SmtpSettings, message: EmailMessage):
         raise DeliveryError("请先保存 SMTP 配置")
     password = smtp_settings.password
     if smtp_settings.managed:
-        if smtp_settings.host not in allowed_hosts() or smtp_settings.port not in MANAGED_PORTS:
+        if smtp_settings.host not in allowed_hosts() or smtp_settings.port not in managed_ports(smtp_settings.host):
             raise DeliveryError("该 SMTP 地址或端口未获服务器批准")
         try:
             password = providers.cipher().decrypt(password.encode()).decode()
         except (HTTPException, InvalidToken, ValueError) as exc:
             raise DeliveryError("无法读取 SMTP 密钥，请重新填写并保存") from exc
     try:
-        with smtplib.SMTP(smtp_settings.host, smtp_settings.port, timeout=5) as smtp:
-            if smtp_settings.starttls:
+        implicit_tls = smtp_settings.port == IMPLICIT_TLS_PORT
+        transport = (smtplib.SMTP_SSL(smtp_settings.host, smtp_settings.port, timeout=5, context=ssl.create_default_context())
+                     if implicit_tls else smtplib.SMTP(smtp_settings.host, smtp_settings.port, timeout=5))
+        with transport as smtp:
+            if smtp_settings.starttls and not implicit_tls:
                 smtp.starttls(context=ssl.create_default_context())
             if smtp_settings.username:
                 smtp.login(smtp_settings.username, password or "")
@@ -86,7 +96,7 @@ def send_message(smtp_settings: SmtpSettings, message: EmailMessage):
     except smtplib.SMTPRecipientsRefused as exc:
         raise DeliveryError("服务商拒绝收件地址，请核对发信权限和收件地址") from exc
     except (ssl.SSLError, smtplib.SMTPNotSupportedError) as exc:
-        raise DeliveryError("无法建立 STARTTLS 安全连接，请核对端口和服务商设置") from exc
+        raise DeliveryError("无法建立 SMTP 安全连接，请核对端口和服务商设置") from exc
     except smtplib.SMTPDataError as exc:
         raise DeliveryError("服务商拒绝接收邮件，请检查发信域名、额度或服务商日志") from exc
     except OSError as exc:

@@ -10,10 +10,10 @@ SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
 SMTP_USERNAME = os.environ.get("SMTP_USERNAME")
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD")
 SMTP_STARTTLS = os.environ.get("SMTP_STARTTLS", "true") == "true"
-SMTP_ALLOWED_HOSTS = os.environ.get("SMTP_ALLOWED_HOSTS", "smtp.resend.com")
+SMTP_ALLOWED_HOSTS = os.environ.get("SMTP_ALLOWED_HOSTS", "smtp.qq.com,smtp.resend.com")
 EMAIL_FROM = os.environ["EMAIL_FROM"]
 
 if len(SECRET) < 32:
     raise RuntimeError("APP_SECRET_KEY must contain at least 32 bytes")
-if not DEVELOPMENT and not SMTP_STARTTLS:
-    raise RuntimeError("SMTP_STARTTLS is required outside development")
+if not DEVELOPMENT and not SMTP_STARTTLS and SMTP_PORT != 465:
+    raise RuntimeError("SMTP_STARTTLS is required outside development unless SMTP uses implicit TLS on port 465")

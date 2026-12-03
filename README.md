@@ -318,7 +318,7 @@ docker compose -p director-platform exec api \
 
 `AI_PROVIDER_ORIGINS` 用于限制可访问的服务商 HTTPS 来源，默认仅允许 `https://api.openai.com`。接入 DeepSeek 时，在服务器环境变量中添加 `https://api.deepseek.com`，重启 API 和 Worker，然后在服务商页使用该地址和 OpenAI 兼容适配器。白名单按来源填写，多个来源用英文逗号分隔。服务商密钥使用 `CREDENTIAL_ENCRYPTION_KEY` 对应的 Fernet 密钥加密保存。
 
-平台管理员可在 `/admin/email` 保存发件地址和 SMTP 连接，保存后立即生效，并可发送测试邮件到当前账号。后台支持批准主机上的 STARTTLS（587 或 2587），默认允许 `smtp.resend.com`。其他主机可由部署人员通过 `SMTP_ALLOWED_HOSTS` 批准。SMTP 授权码使用 `CREDENTIAL_ENCRYPTION_KEY` 加密保存。后台尚无配置时，继续读取部署时设置的 `SMTP_HOST`、`SMTP_PORT`、`SMTP_USERNAME`、`SMTP_PASSWORD` 和 `EMAIL_FROM`。
+平台管理员可在 `/admin/email` 保存 SMTP 发件配置并发送测试邮件到当前账号。选择「QQ 邮箱」后使用 `smtp.qq.com:465` 的 SSL/TLS，填写 QQ 邮箱地址和在 QQ 邮箱生成的 SMTP 授权码即可。Resend 和其他已批准的主机使用 STARTTLS（587 或 2587）。允许的 SMTP 主机由 `SMTP_ALLOWED_HOSTS` 控制，授权码使用 `CREDENTIAL_ENCRYPTION_KEY` 加密保存。后台尚无配置时，继续读取部署时设置的 `SMTP_HOST`、`SMTP_PORT`、`SMTP_USERNAME`、`SMTP_PASSWORD` 和 `EMAIL_FROM`。
 
 个人 Outlook.com 发件人在同一页面通过 Microsoft Graph 授权。先在 Microsoft Entra 注册支持个人 Microsoft 账号的应用，使用后台显示的地址注册 Web 重定向 URI，再将应用程序（客户端）ID 和客户端密钥值填入「Outlook 发信」。点击「连接 Outlook」，在微软页面授权委派的 `Mail.Send`、`User.Read` 及 `offline_access`。连接成功后，验证码和测试邮件使用 Outlook 发信。断开连接后恢复之前的 SMTP 配置。
 
@@ -522,7 +522,7 @@ API 前缀为 /api/v1。完整请求与响应结构可在启动服务后通过 /
 | SMTP_PORT | SMTP 端口 | 本地为 1025 |
 | SMTP_USERNAME / SMTP_PASSWORD | SMTP 认证 | 按邮件服务商要求配置 |
 | SMTP_STARTTLS | 是否启用 STARTTLS | 本地 Mailpit 为 false；非开发环境必须启用 |
-| SMTP_ALLOWED_HOSTS | 管理后台可配置的 SMTP 主机 | 默认 smtp.resend.com，多个主机用英文逗号分隔 |
+| SMTP_ALLOWED_HOSTS | 管理后台可配置的 SMTP 主机 | 默认 smtp.qq.com,smtp.resend.com，多个主机用英文逗号分隔 |
 | EMAIL_FROM | 邮件发件人 | 本地为 director@example.com |
 | AI_PROVIDER_ORIGINS | OpenAI 兼容 Provider 的 HTTPS 来源白名单 | 默认 https://api.openai.com，多个来源用逗号分隔 |
 

@@ -314,10 +314,12 @@ def list_audit(user: Reader, db: Db):
 def email_view(db):
     connection = mail.settings(db.get(EmailSettings, 1))
     outlook = db.get(OutlookMailSettings, 1)
+    hosts = mail.allowed_hosts()
     return {"configured": bool(connection.host), "source": "admin" if connection.managed else "environment",
             "host": connection.host, "port": connection.port, "sender": connection.sender,
             "username": connection.username, "starttls": connection.starttls, "password_set": bool(connection.password),
-            "allowed_hosts": mail.allowed_hosts(), "allowed_ports": mail.MANAGED_PORTS,
+            "allowed_hosts": hosts, "allowed_ports": mail.MANAGED_PORTS,
+            "ports_by_host": {host: mail.managed_ports(host) for host in hosts},
             "outlook": {"redirect_uri": outlook_mail.redirect_uri(),
                         "sender": outlook.sender if outlook else None, "client_id": outlook.client_id if outlook else None}}
 
@@ -330,8 +332,8 @@ def email_config(user: Writer, db: Db):
 @router.put("/email")
 def update_email(data: EmailSettingsInput, request: Request, user: Writer, db: Db):
     host = data.host.lower().rstrip(".")
-    if host not in mail.allowed_hosts() or data.port not in mail.MANAGED_PORTS:
-        raise HTTPException(422, "请选择服务器批准的 SMTP 主机和 STARTTLS 端口")
+    if host not in mail.allowed_hosts() or data.port not in mail.managed_ports(host):
+        raise HTTPException(422, "请选择服务器批准的 SMTP 主机及其加密端口")
     password = data.password.get_secret_value() if data.password is not None else None
     if not data.username.isascii() or not data.username.isprintable():
         raise HTTPException(422, "SMTP 用户名格式无效")
