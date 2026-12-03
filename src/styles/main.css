@@ -310,20 +310,17 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 #stage-chat {
-  --composer-offset: max(1.25rem, env(safe-area-inset-bottom));
+  --composer-bottom-padding: max(1.25rem, env(safe-area-inset-bottom));
 }
 
 .chat-scroll {
-  padding-bottom: calc(4.75rem + var(--composer-offset));
-  scroll-padding-bottom: calc(4.75rem + var(--composer-offset));
+  min-height: 0;
+  scroll-padding-bottom: 0.75rem;
 }
 
 .chat-composer {
-  position: absolute;
-  inset-inline: 0;
-  bottom: var(--composer-offset);
-  z-index: 1;
-  pointer-events: none;
+  flex-shrink: 0;
+  padding-block: 0.25rem var(--composer-bottom-padding);
 }
 
 .chat-composer .composer-pill {
@@ -534,14 +531,19 @@ input[type="range"]::-webkit-slider-thumb {
     white-space: nowrap;
   }
 
-  #stage-chat {
-    --composer-offset: max(0.5rem, env(safe-area-inset-bottom));
-    overflow: visible;
+  .app-shell > #stage-chat {
+    --composer-bottom-padding: max(0.5rem, env(safe-area-inset-bottom));
+    margin-top: 0;
   }
 
-  #stage-chat .chat-scroll {
-    min-height: 0;
+  #chatScroll {
+    -webkit-mask-image: none;
+    mask-image: none;
+    padding-top: 0.75rem;
+    scroll-padding-top: 0.75rem;
   }
+
+  .app-shell[data-keyboard] > #stage-chat { --composer-bottom-padding: 0.5rem; }
 
   #stage-production {
     flex-direction: column;
@@ -617,7 +619,6 @@ input[type="range"]::-webkit-slider-thumb {
     --under-nav-bottom-mask: linear-gradient(to bottom, transparent, #000 var(--nav-content-fade), #000 calc(100% - 1.125rem), transparent);
   }
 
-  #chatScroll,
   #stage-production,
   .tool-page {
     -webkit-mask-image: var(--under-nav-bottom-mask);

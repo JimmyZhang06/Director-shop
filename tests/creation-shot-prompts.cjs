@@ -23,6 +23,24 @@ const board = {id: boardId, kind: 'storyboard', status: 'ready', source_script_i
   result: {version: 3, message: '分镜', shots: initialShots}};
 const types = {'.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.png':'image/png', '.jpg':'image/jpeg'};
 
+async function assertChatFits(page) {
+  const layout = await page.evaluate(() => {
+    const scroll = document.getElementById('chatScroll');
+    const composer = document.querySelector('.chat-composer');
+    scroll.scrollTop = scroll.scrollHeight;
+    const content = scroll.getBoundingClientRect();
+    const footer = composer.getBoundingClientRect();
+    const last = document.querySelector('#chatStream > :last-child').getBoundingClientRect();
+    const viewport = window.visualViewport?.height ?? innerHeight;
+    return {contentBottom: content.bottom, composerTop: footer.top, composerBottom: footer.bottom,
+      lastTop: last.top, lastBottom: last.bottom, contentTop: content.top, viewport};
+  });
+  assert.ok(layout.contentBottom <= layout.composerTop + 1, 'Composer must have its own space');
+  assert.ok(layout.composerBottom <= layout.viewport + 1, 'Composer must fit above the keyboard');
+  assert.ok(layout.lastTop >= layout.contentTop - 1 && layout.lastBottom <= layout.contentBottom + 1,
+    'The final controls must be fully visible at the end of the scroll');
+}
+
 async function check(browser, width) {
   const page = await browser.newPage({viewport: {width, height: 850}});
   const errors = [];
@@ -116,6 +134,20 @@ async function check(browser, width) {
     await page.reload();
     await target.getByText('当前修改：第 2 镜 · v3', {exact: true}).waitFor();
     const composer = page.getByRole('textbox', {name: '导演聊天输入'});
+    await assertChatFits(page);
+    if (width < 1024) {
+      await composer.focus();
+      await page.evaluate(() => {
+        Object.defineProperty(window.visualViewport, 'height', {value: 510, configurable: true});
+        window.visualViewport.dispatchEvent(new Event('resize'));
+      });
+      await page.locator('.app-shell[data-keyboard]').waitFor();
+      await assertChatFits(page);
+      await page.evaluate(() => {
+        delete window.visualViewport.height;
+        window.visualViewport.dispatchEvent(new Event('resize'));
+      });
+    }
     await composer.fill('将运镜改为水平横移');
     await composer.press('Enter');
     await target.getByText('当前修改：第 2 镜 · v4', {exact: true}).waitFor();
@@ -158,7 +190,7 @@ async function check(browser, width) {
     assert.equal(await page.locator('.studio-shell').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);
-    console.log(width + 'px project brief, example layout, shot prompts and conflict recovery passed');
+    console.log(width + 'px chat layout, project brief, shot prompts and conflict recovery passed');
   } finally {
     await page.close();
   }
