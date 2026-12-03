@@ -1,13 +1,17 @@
 """Run against a dedicated database and Redis with the creation migration applied."""
 
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Event
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
 from app.creation import create_mock
 from app.db import engine
-from app.models import AIAccessPolicy, AIModel, AIRoute, Membership, Provider, Workspace
+from app.models import AIAccessPolicy, AIModel, AIRoute, ChatUsage, CreationRecord, Membership, Provider, Workspace, now
+from app.providers import ProviderError
 from tests.planner_smoke import account
 
 
@@ -20,7 +24,7 @@ def main():
         provider = Provider(name=f"Creation mock {uuid4().hex}", kind="mock", enabled=True, timeout_seconds=2)
         db.add_all([workspace, provider])
         db.flush()
-        workspace_id = workspace.id
+        workspace_id, actor_id = workspace.id, user.id
         db.add_all([Membership(workspace_id=workspace_id, user_id=user.id, role="workspace_owner"),
                     Membership(workspace_id=workspace_id, user_id=viewer.id, role="viewer")])
         model = AIModel(provider_id=provider.id, label="Creation smoke", model_id="mock-director",
@@ -101,7 +105,57 @@ def main():
     sample = {key: revised["result"][key] for key in ("message", "brief", "question", "options", "segments")}
     imported = check(owner.post(start, json={**payload, "request_key": str(uuid4()), "sample_script": sample}), 201)
     assert imported["records"][0]["result"]["sample"] and imported["storyboard"] is None
+
+    started = Event()
+    release = Event()
+    waiting = generate("script", 2, instruction="稍微精简开场")
+    usage_id = (workspace_id, actor_id, now().date())
+    with Session(engine) as db:
+        before = db.get(ChatUsage, usage_id).requests
+
+    def delayed_model(provider, model, kind, context):
+        started.set()
+        assert release.wait(timeout=10)
+        return create_mock(kind, context)
+
+    with patch("app.creation.generate_output", side_effect=delayed_model) as model_call, ThreadPoolExecutor(1) as pool:
+        original = pool.submit(owner.post, named_flow + "/generate", json=waiting)
+        try:
+            assert started.wait(timeout=10)
+            assert check(owner.get(named_flow))["records"][-1]["status"] == "generating"
+            assert check(owner.post(named_flow + "/generate", json=waiting))["records"][-1]["status"] == "generating"
+            check(owner.post(named_flow + "/generate", json=generate("script", 2)), 409)
+        finally:
+            release.set()
+        assert check(original.result(timeout=10))["records"][-1]["status"] == "ready"
+        assert model_call.call_count == 1
+    with Session(engine) as db:
+        assert db.get(ChatUsage, usage_id).requests == before + 1
+
+    failed = generate("script", 3, instruction="模拟模型失败")
+    with patch("app.creation.generate_output", side_effect=ProviderError("test provider failure")):
+        assert check(owner.post(named_flow + "/generate", json=failed))["records"][-1]["status"] == "failed"
+    retried = check(owner.post(named_flow + "/generate", json=generate("script", 3, instruction=failed["instruction"])))
+    assert retried["revision"] == 4 and retried["records"][-1]["status"] == "ready"
+
+    expired = generate("script", 4, instruction="模拟迟到的结果")
+
+    def result_after_expiry(provider, model, kind, context):
+        with Session(engine) as db, db.begin():
+            record = db.get(CreationRecord, (UUID(named["id"]), UUID(expired["request_key"])))
+            record.created_at = now() - timedelta(minutes=4)
+        visible = check(owner.get(named_flow))["records"]
+        assert next(item for item in visible if item["id"] == expired["request_key"])["status"] == "expired"
+        return create_mock(kind, context)
+
+    with patch("app.creation.generate_output", side_effect=result_after_expiry):
+        late = check(owner.post(named_flow + "/generate", json=expired))
+    assert late["revision"] == 4
+    expired_record = next(item for item in late["records"] if item["id"] == expired["request_key"])
+    assert expired_record["status"] == "expired" and expired_record["result"] is None
+    assert check(owner.post(named_flow + "/generate", json=expired))["revision"] == 4
     print("Creation permissions, quota, idempotence, revision conflicts, both branches and legacy storyboard passed.")
+    print("Concurrent recovery, single quota charge, genuine failure retry and expired result passed.")
 
 
 if __name__ == "__main__":

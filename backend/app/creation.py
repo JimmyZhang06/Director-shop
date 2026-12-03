@@ -1,9 +1,11 @@
 import json
+import logging
 from datetime import timedelta
 from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import select
@@ -20,6 +22,7 @@ from .telemetry import observe
 from .workspaces import membership
 
 router = APIRouter(tags=["creation"])
+log = logging.getLogger("uvicorn.error")
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 Idea = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
@@ -141,9 +144,13 @@ class Confirm(StrictModel):
     expected_revision: Revision
 
 
+def generation_expired(record):
+    return record.created_at < now() - EXPIRES
+
+
 def record_view(record):
     status = record.status
-    if status == "generating" and record.created_at < now() - EXPIRES:
+    if status == "generating" and generation_expired(record):
         status = "expired"
     return {"id": record.id, "kind": record.kind, "status": status, "source_script_id": record.source_script_id,
             "created_at": record.created_at, "instruction": record.request.get("instruction", ""),
@@ -325,7 +332,11 @@ def generate(project_id: UUID, data: Generate, user: CurrentUser, db: Db):
         started = monotonic()
         try:
             answer = generate_output(provider, model, data.kind, context)
-        except (ProviderError, ValueError, HTTPException):
+        except (ProviderError, ValueError, HTTPException) as error:
+            cause = error.__cause__ or error
+            upstream_status = cause.response.status_code if isinstance(cause, httpx.HTTPStatusError) else None
+            log.info("creation attempt failed kind=%s record_id=%s model_id=%s reason=%s upstream_status=%s",
+                     data.kind, record_id, model.id, type(cause).__name__, upstream_status)
             observe(CHAT, model.id, started, succeeded=False)
             continue
         observe(CHAT, model.id, started, succeeded=True, result=answer)
@@ -340,7 +351,9 @@ def generate(project_id: UUID, data: Generate, user: CurrentUser, db: Db):
     project, role = project_access(db, project_id, user_id, CREATORS, lock=True)
     record = get_record(db, project_id, record_id)
     session = db.get(CreationSession, project_id)
-    if result is None:
+    if generation_expired(record):
+        record.status = "expired"
+    elif result is None:
         record.status = "failed"
     elif project.revision != base_revision:
         record.status, record.result = "stale", result

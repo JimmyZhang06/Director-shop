@@ -12,6 +12,8 @@ import './flow.css';
 const writers = new Set(['workspace_owner', 'workspace_admin', 'creator', 'editor']);
 const creators = new Set(['workspace_owner', 'workspace_admin', 'creator']);
 const projectUrl = id => '/workbench?project=' + encodeURIComponent(id);
+const CHECK_INTERVAL = 3000;
+const RECEIPT_CHECK_WINDOW = 18000;
 let disposePreview = () => {};
 let pollTimer;
 
@@ -40,7 +42,7 @@ function updateInput(text) {
 }
 
 async function act(flow, message, renderAll, work) {
-  if (flow.busy || flow.project?.records?.some(item => item.status === 'generating')) return;
+  if (flow.busy || flow.generation?.checkUntil || flow.project?.records?.some(item => item.status === 'generating')) return;
   flow.busy = message;
   flow.error = flow.success = '';
   renderAll();
@@ -78,18 +80,49 @@ function resolveGeneration(flow, record, renderAll) {
   if (!record || record.status === 'generating') return;
   flow.generation = null;
   if (record.status === 'ready') {
+    flow.error = '';
     flow.success = flow.example ? '示例进度已保存' : '已保存在云端';
     if (record.kind !== 'script') flow.selected = record.id;
     flow.field = null;
     updateInput('');
-  } else {
-    flow.error = record.status === 'stale' ? '生成期间项目有更新，可以打开这次的草稿对比。' : '这次没有生成结果，可以再试一次。';
-  }
+  } else if (record.status === 'stale') flow.error = '生成期间项目有更新，可以打开这次的草稿对比。';
   renderAll();
 }
 
-async function generate(flow, kind, instruction, renderAll) {
-  if (flow.busy || flow.project?.records?.some(item => item.status === 'generating')) return;
+function checkReceipt(generation) {
+  generation.uncertain = true;
+  generation.checkUntil = Date.now() + RECEIPT_CHECK_WINDOW;
+  generation.nextCheckAt = Date.now();
+}
+
+async function refreshGeneration(flow, id, renderAll) {
+  if (state.creationFlow !== flow) return;
+  flow.checkInFlight = true;
+  const fresh = await creation.get(flow.project.id).catch(() => null);
+  flow.checkInFlight = false;
+  if (state.creationFlow !== flow) return;
+  flow.statusUnavailable = !fresh;
+  if (fresh) saveFlow(flow, fresh);
+  const record = fresh?.records.find(item => item.id === id);
+  const generation = flow.generation;
+  if (record) {
+    if (generation?.key === id) {
+      generation.uncertain = false;
+      generation.checkUntil = 0;
+    }
+    if (record.status !== 'generating') {
+      resolveGeneration(flow, record, renderAll);
+      return;
+    }
+  } else if (generation?.checkUntil && Date.now() >= generation.checkUntil) {
+    generation.checkUntil = 0;
+  }
+  if (generation) generation.nextCheckAt = Date.now() + CHECK_INTERVAL;
+  renderAll();
+}
+
+async function generate(flow, kind, instruction, renderAll, original) {
+  if (flow.busy || flow.generation?.checkUntil || flow.project?.records?.some(item => item.status === 'generating')) return;
   flow.kind = kind;
   flow.sent = instruction;
   await act(flow, '导演正在生成' + kinds[kind] + '…', renderAll, async () => {
@@ -119,21 +152,24 @@ async function generate(flow, kind, instruction, renderAll) {
       renderAll();
     }
     const fingerprint = JSON.stringify([kind, instruction, flow.field, flow.productIds]);
-    if (flow.generation?.fingerprint !== fingerprint) flow.generation = {fingerprint, key: crypto.randomUUID()};
-    const key = flow.generation.key;
+    const key = original?.request_key || (flow.generation?.fingerprint === fingerprint ? flow.generation.key : crypto.randomUUID());
     const id = flow.project.id;
-    const payload = {kind, instruction, expected_revision: flow.project.revision, request_key: key, product_ids: flow.productIds};
-    if (flow.field) payload.field = flow.field;
+    const payload = original || {kind, instruction, expected_revision: flow.project.revision, request_key: key, product_ids: flow.productIds};
+    if (!original && flow.field) payload.field = flow.field;
+    flow.generation = {fingerprint, key, payload};
+    flow.statusUnavailable = false;
     let fresh;
     try {
       fresh = await creation.generate(id, payload);
     } catch (error) {
-      if (error.status !== 0 && error.status < 500) throw error;
-      fresh = await creation.get(id).catch(() => null);
-      if (!fresh?.records.some(item => item.id === key)) throw error;
+      if (!(error.status === 0 || error.status >= 500 || (error.status >= 200 && error.status < 300))) throw error;
+      checkReceipt(flow.generation);
+      return;
     }
     saveFlow(flow, fresh);
-    resolveGeneration(flow, fresh.records.find(item => item.id === key), renderAll);
+    const record = fresh.records.find(item => item.id === key);
+    if (record) resolveGeneration(flow, record, renderAll);
+    else checkReceipt(flow.generation);
   });
 }
 
@@ -223,7 +259,9 @@ export function renderCreationFlow(stream, renderAll) {
   }
   const project = flow.project;
   const active = project?.records?.find(item => item.status === 'generating');
-  const idle = !flow.busy && !active;
+  const generation = flow.generation;
+  const checking = Boolean(generation?.checkUntil);
+  const idle = !flow.busy && !active && !checking;
   const editable = flow.example || writers.has(project?.role);
   const canGenerate = flow.example || creators.has(project?.role);
   const stageUrl = stage => projectUrl(project.id) + '&stage=' + stage;
@@ -317,12 +355,19 @@ export function renderCreationFlow(stream, renderAll) {
       }
       if (item.status === 'generating') continue;
       if (!item.result) {
+        const message = item.status === 'expired' ? kinds[item.kind] + '生成已超时，可以重试。' :
+          kinds[item.kind] + '生成失败，可以重试。';
+        const failure = node('div', '', 'milk-card studio-question');
+        failure.append(node('p', message, 'studio-status'));
         if (item === history.at(-1) && idle && canGenerate) {
-          stream.append(button('重试生成' + kinds[item.kind], () => {
+          const retry = node('div', '', 'studio-actions');
+          retry.append(button('重试生成' + kinds[item.kind], () => {
             flow.field = item.field || null;
             void generate(flow, item.kind, item.instruction, renderAll);
           }));
+          failure.append(retry);
         }
+        stream.append(failure);
         continue;
       }
       if (item.result.question) {
@@ -399,22 +444,34 @@ export function renderCreationFlow(stream, renderAll) {
   input.placeholder = flow.field ? '说说想怎么改「' + copyFields[flow.field] + '」' :
     project?.records?.length ? '说说想怎么改' + kinds[flow.kind] + '…' : '今天想拍什么？';
   document.getElementById('btnSendChat').disabled = input.disabled;
-  if (flow.sent && !active) stream.append(node('p', flow.sent, 'studio-user-note'));
-  if (flow.busy || active) stream.append(thinkingIndicator(flow.busy || '导演正在生成' + kinds[active.kind] + '…'));
+  const sent = flow.sent || (generation?.uncertain ? generation.payload.instruction : '');
+  if (sent && !active) stream.append(node('p', sent, 'studio-user-note'));
+  if (flow.busy || checking || active) {
+    const waiting = checking || flow.statusUnavailable ? '还在确认这次生成的状态，请稍等…' : '导演正在生成' + kinds[active?.kind] + '…';
+    stream.append(thinkingIndicator(flow.busy || waiting));
+  } else if (generation?.uncertain) {
+    const status = node('div', '', 'milk-card studio-question');
+    const text = node('p', '暂时无法确认结果。可以重新查询，或用同一个请求重试。');
+    text.setAttribute('role', 'status');
+    const options = node('div', '', 'studio-actions');
+    options.append(button('重新查询结果', () => {
+      checkReceipt(generation);
+      renderAll();
+    }));
+    if (canGenerate) options.append(button('重试原请求', () => {
+      void generate(flow, generation.payload.kind, generation.payload.instruction, renderAll, generation.payload);
+    }));
+    status.append(text, options);
+    stream.append(status);
+  }
   if (flow.error || flow.success) {
     const status = node('p', flow.error || flow.success, 'studio-status');
     status.setAttribute('role', 'status');
     stream.append(status);
   }
-  if (active && !flow.busy && !flow.example) {
-    pollTimer = setTimeout(async () => {
-      if (state.creationFlow !== flow) return;
-      const fresh = await creation.get(project.id).catch(() => null);
-      if (fresh) {
-        saveFlow(flow, fresh);
-        resolveGeneration(flow, fresh.records.find(item => item.id === active.id), renderAll);
-      }
-      renderAll();
-    }, 3000);
+  if ((checking || active) && !flow.busy && !flow.checkInFlight && !flow.example) {
+    const next = generation?.nextCheckAt ?? Date.now() + CHECK_INTERVAL;
+    pollTimer = setTimeout(() => void refreshGeneration(flow, checking ? generation.key : active.id, renderAll),
+      Math.max(0, next - Date.now()));
   }
 }
