@@ -676,17 +676,23 @@ input[type="range"]::-webkit-slider-thumb {
 
   .app-shell[data-tools-open] > .app-header { z-index: 25; }
 
-  #stage-chat, #chatScroll, #stage-production, #stage-editor, .tool-page { overflow: visible; }
+  #stage-production, #stage-editor, .tool-page { overflow: visible; }
 
+  /* Keep the header and input in the visible viewport while only messages scroll. */
   .app-shell:has(> #stage-chat:not(.hidden)) {
-    min-height: calc(var(--mobile-height, 100dvh) + var(--mobile-top, 0px) + var(--mobile-bottom, 0px));
-    padding-bottom: var(--mobile-bottom, 0px);
+    position: fixed;
+    inset: var(--mobile-top, 0px) 0 auto;
+    height: var(--mobile-height, 100dvh);
+    min-height: 0;
+    overflow: clip;
   }
 
-  .chat-composer {
-    position: sticky;
-    bottom: var(--mobile-bottom, 0px);
-    z-index: 3;
+  .app-shell:has(> #stage-chat:not(.hidden)) > .app-header { position: relative; top: auto; }
+
+  #stage-chat { overflow: clip; }
+
+  #chatScroll {
+    overscroll-behavior-y: contain;
   }
 
   #stage-production,

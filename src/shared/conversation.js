@@ -4,10 +4,8 @@ import { marked } from 'marked';
 export const homepageIdeaKey = 'director-homepage-idea';
 
 export function scrollChatToEnd(behavior = 'instant') {
-  if (!document.getElementById('stage-chat').clientHeight) return;
-  const scroller = matchMedia('(max-width: 1023px)').matches
-    ? document.scrollingElement : document.getElementById('chatScroll');
-  scroller.scrollTo({top: scroller.scrollHeight, behavior});
+  const chat = document.getElementById('chatScroll');
+  if (chat.clientHeight) chat.scrollTo({top: chat.scrollHeight, behavior});
 }
 
 const markdownOptions = {breaks: true};

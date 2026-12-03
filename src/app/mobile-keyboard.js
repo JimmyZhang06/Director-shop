@@ -3,7 +3,7 @@ export function initMobileKeyboard(shell) {
   const mobile = matchMedia('(max-width: 1023px)');
   const root = document.documentElement;
   const fields = 'textarea, input[type="text"]';
-  const chat = shell.querySelector('#stage-chat');
+  const chat = shell.querySelector('#chatScroll');
   const supportsFieldSizing = CSS.supports('field-sizing', 'content');
   const chatInput = shell.querySelector('#chatInput');
   let frame;
@@ -23,7 +23,8 @@ export function initMobileKeyboard(shell) {
     const focused = document.activeElement;
     const trackViewport = mobile.matches && viewport && Math.abs(viewport.scale - 1) < 0.05 && viewport.height > 0;
     const editing = shell.contains(focused) && focused.matches(fields);
-    if (layoutWidth !== window.innerWidth) {
+    const widthChanged = layoutWidth !== window.innerWidth;
+    if (widthChanged) {
       layoutWidth = window.innerWidth;
       restingHeight = undefined;
     }
@@ -33,27 +34,24 @@ export function initMobileKeyboard(shell) {
 
     const height = trackViewport ? `${Math.floor(viewport.height)}px` : '';
     const top = trackViewport ? `${Math.max(0, Math.round(viewport.offsetTop))}px` : '';
-    const bottom = trackViewport
-      ? `${Math.max(0, Math.round(root.clientHeight - viewport.height - viewport.offsetTop))}px`
-      : '';
     if (!trackViewport) root.style.removeProperty('--sky-paint-height');
     else if (!keyboard) {
       if (!editing) restingHeight = viewport.height;
       root.style.setProperty('--sky-paint-height', height);
     }
 
-    if (height === root.style.getPropertyValue('--mobile-height') &&
-      top === root.style.getPropertyValue('--mobile-top') &&
-      bottom === root.style.getPropertyValue('--mobile-bottom') && keyboard === wasKeyboard) return;
+    const heightChanged = height !== root.style.getPropertyValue('--mobile-height');
+    const layoutChanged = heightChanged || widthChanged || keyboard !== wasKeyboard;
+    if (!layoutChanged && top === root.style.getPropertyValue('--mobile-top')) return;
 
-    const keepChatLatest = (keyboard || wasKeyboard) && chat.clientHeight &&
-      root.scrollHeight - root.clientHeight - root.scrollTop <= 2;
+    // A viewport pan moves the shell, but should not move the reader through the conversation.
+    const keepChatLatest = trackViewport && layoutChanged && chat.clientHeight &&
+      chat.scrollHeight - chat.clientHeight - chat.scrollTop <= 2;
     root.style.setProperty('--mobile-height', height);
     root.style.setProperty('--mobile-top', top);
-    root.style.setProperty('--mobile-bottom', bottom);
     shell.toggleAttribute('data-keyboard', keyboard);
-    sizeChatInput();
-    if (keepChatLatest) root.scrollTop = root.scrollHeight;
+    if (layoutChanged) sizeChatInput();
+    if (keepChatLatest) chat.scrollTop = chat.scrollHeight;
   }
 
   function scheduleUpdate() {

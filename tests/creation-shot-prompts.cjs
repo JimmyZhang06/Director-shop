@@ -28,9 +28,8 @@ async function assertChatFits(page, scrollToEnd = false) {
   const layout = await page.evaluate(scrollToEnd => {
     const chat = document.getElementById('chatScroll');
     const mobile = matchMedia('(max-width: 1023px)').matches;
-    const scroll = mobile ? document.scrollingElement : chat;
     const composer = document.querySelector('.chat-composer');
-    if (scrollToEnd) scroll.scrollTop = scroll.scrollHeight;
+    if (scrollToEnd) chat.scrollTop = chat.scrollHeight;
     const content = chat.getBoundingClientRect();
     const footer = composer.getBoundingClientRect();
     const last = document.querySelector('#chatStream > :last-child').getBoundingClientRect();
@@ -237,6 +236,26 @@ async function check(browser, width) {
       await updateViewport(510, 0, 'resize');
       await page.locator('.app-shell[data-keyboard]').waitFor();
       await updateViewport(510, 72, 'scroll');
+      await assertChatFits(page);
+      const stream = page.locator('#chatScroll');
+      const streamBox = await stream.boundingBox();
+      const end = await stream.evaluate(element => element.scrollTop);
+      assert.ok(end > 200, 'The conversation must scroll inside the visible viewport');
+      await page.mouse.move(streamBox.x + streamBox.width / 2, streamBox.y + streamBox.height / 2);
+      await page.mouse.wheel(0, -180);
+      await page.waitForFunction(end => document.getElementById('chatScroll').scrollTop < end, end);
+      const reading = await stream.evaluate(element => element.scrollTop);
+      await updateViewport(510, 36, 'scroll');
+      assert.equal(await stream.evaluate(element => element.scrollTop), reading,
+        'Safari panning while the keyboard is open must preserve the reading position');
+      assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), 0,
+        'Scrolling messages must not move the document under the keyboard');
+      assert.equal(await composer.evaluate(element => element === document.activeElement), true);
+      await page.mouse.wheel(0, 180);
+      await page.waitForFunction(() => {
+        const stream = document.getElementById('chatScroll');
+        return stream.scrollHeight - stream.clientHeight - stream.scrollTop <= 1;
+      });
       await assertChatFits(page);
       const singleLineHeight = (await composer.boundingBox()).height;
       await composer.fill('第一行\n第二行\n第三行');
