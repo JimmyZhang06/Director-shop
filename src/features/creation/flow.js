@@ -439,7 +439,7 @@ export function renderCreationFlow(stream, renderAll) {
   const introTop = node('div', '', 'studio-intro-top');
   introTop.append(node('h1', project?.title || '今天想拍什么？', 'font-serif'));
   const actions = node('div', '', 'studio-actions');
-  actions.append(link('历史记录', '/#history'));
+  actions.append(link('历史记录', '/history'));
   for (const [kind, label] of Object.entries({script: '当前剧本', storyboard: '逐镜提示词', text: '当前文字稿'})) {
     const artifact = latest(flow, kind);
     if (artifact && !artifact.result.question) actions.append(button(label, () => openArtifact(artifact)));

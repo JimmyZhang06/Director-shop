@@ -16,7 +16,7 @@ const capabilities = {
   'speech.stt': '语音识别', 'speech.tts': '语音合成', 'vision.analyze': '参考片分析',
 };
 
-export function initAccount(root, workbench, { updateHistory, syncTools, stopPlayback, refreshCloudStoryboardTools, resetCloud }) {
+export function initAccount(root, workbench, { syncTools, stopPlayback, refreshCloudStoryboardTools, resetCloud }) {
   const button = workbench.querySelector('#btnAccount');
   const page = document.createElement('div');
   page.className = 'account-page';
@@ -99,7 +99,7 @@ export function initAccount(root, workbench, { updateHistory, syncTools, stopPla
   let routeVersion = 0;
   let returnUrl = location.pathname === '/workbench' ? location.pathname + location.search + location.hash : '/';
   const nextPath = new URLSearchParams(location.search).get('next');
-  const resumePath = ['/', '/#history', '/#/tools/memory', '/example', '/create', '/projects'].includes(nextPath) ||
+  const resumePath = ['/', '/history', '/#history', '/#/tools/memory', '/example', '/create', '/projects'].includes(nextPath) ||
     /^\/create\/[a-f0-9-]{36}$/i.test(nextPath ?? '') ? nextPath : null;
   let mode = 'login';
   let workspaceMessage = '';
@@ -210,7 +210,6 @@ export function initAccount(root, workbench, { updateHistory, syncTools, stopPla
       user = await auth.me();
     } catch (error) {
       setAccount(null);
-      updateHistory(null, [], error.status === 401 ? '' : error.message);
       if (error.status !== 401) throw error;
       return;
     }
@@ -221,7 +220,6 @@ export function initAccount(root, workbench, { updateHistory, syncTools, stopPla
       if (error.status === 401) setAccount(null);
       else workspaceMessage = error.message;
     }
-    updateHistory(state.user, state.workspaces, workspaceMessage);
   }
 
   const initialSession = refreshAccount().then(() => '', error => error.message);
@@ -346,7 +344,6 @@ export function initAccount(root, workbench, { updateHistory, syncTools, stopPla
       try {
         await auth[action]();
         setAccount(null);
-        updateHistory(null, []);
         resetCloud();
         if (version === routeVersion) navigate('/login', { replace: true, message: '已退出登录。' });
       } catch (error) {

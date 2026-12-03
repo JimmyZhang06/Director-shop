@@ -97,7 +97,7 @@ Milestone 0 的云端聊天由 [Agent Service](backend/app/agent/orchestrator.py
 
 ### 云端项目
 
-在首页「历史记录」按工作空间查看云端项目。可新建项目，或打开已有项目继续创作。
+从首页点击「历史记录」，进入独立的 `/history` 页面按工作空间查看云端项目。可新建项目，或打开已有项目继续创作。
 
 ### AI 镜头生成
 

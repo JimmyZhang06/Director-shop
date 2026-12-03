@@ -18,10 +18,11 @@ import { canLeaveCloudProject, initCloudStoryboardTools, openSavedProject, refre
 import { openCreationFlow, sendCreationMessage } from './features/creation/flow.js';
 import { creation } from './services/project-api.js';
 import { homepageIdeaKey } from './shared/conversation.js';
-import { mountProjectHistory } from './features/projects/library.js';
 
 const root = document.getElementById('app');
-if (/^\/projects\/?$/.test(location.pathname)) history.replaceState(null, '', '/#history');
+if (/^\/projects\/?$/.test(location.pathname) || (location.pathname === '/' && location.hash === '#history')) {
+  history.replaceState(null, '', '/history');
+}
 if (/^\/tools\/memory\/?$/.test(location.pathname)) history.replaceState(null, '', '/#/tools/memory');
 const oldCreationRoute = /^\/create(?:\/([a-f0-9-]{36}))?\/?$/i.exec(location.pathname);
 if (oldCreationRoute) {
@@ -34,7 +35,13 @@ if (oldCreationRoute) {
 if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
   const { mountAdmin } = await import('./features/admin/admin.js');
   mountAdmin(root);
+} else if (/^\/history\/?$/.test(location.pathname)) {
+  const { mountProjectHistory } = await import('./features/projects/library.js');
+  mountProjectHistory(root);
 } else {
+  window.addEventListener('hashchange', () => {
+    if (location.pathname === '/' && location.hash === '#history') location.replace('/history');
+  });
   const workbench = document.createElement('div');
   mountShell(workbench);
   root.replaceChildren(workbench);
@@ -86,15 +93,9 @@ if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
 
   loadPreset('cafe');
   const syncTools = initPanels(renderAll, stopPlayback);
-  const historySection = document.getElementById('history');
-  const updateHistory = mountProjectHistory(historySection);
-  if (location.hash === '#history') historySection.scrollIntoView();
   initMobileTools();
   initCustomSelects(root);
   initAccount(root, workbench, {
-    updateHistory(user, workspaces, message) {
-      if (location.pathname === '/') updateHistory(user, workspaces, message);
-    },
     syncTools,
     stopPlayback,
     refreshCloudStoryboardTools,
