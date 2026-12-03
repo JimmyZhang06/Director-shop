@@ -10,6 +10,8 @@ const projectId = '8d622230-298c-4006-aaa9-88b6c0ee5df0';
 const workspace = 'bc322790-ec31-4d70-9a5b-beca9d195c7b';
 const existingKey = 'f5d0b75d-ded1-49ed-b6ca-89328b7924e4';
 const prompt = '给今天到店的绣球拍一条 15 秒短片';
+const question = '这条视频计划做多长？';
+const durations = ['15秒', '30秒', '45秒', '60秒'];
 const contentTypes = {'.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.jpg': 'image/jpeg'};
 
 function responseFor(key, status) {
@@ -25,9 +27,10 @@ async function check(browser, scenario, width) {
   const errors = [];
   const postedKeys = [];
   let reads = 0;
+  let clarification;
   let record = scenario === 'refresh' ? responseFor(existingKey, 'generating') : null;
   const project = () => ({id: projectId, workspace_id: workspace, title: '绣球短片', revision: record?.result ? 2 : 1,
-    role: 'workspace_owner', preset: 'florist', brief: {}, idea: '', records: record ? [record] : [], storyboard: null});
+    role: 'workspace_owner', preset: 'florist', brief: {}, idea: '', records: [clarification, record].filter(Boolean), storyboard: null});
   page.on('pageerror', error => errors.push(error.message));
   try {
     await page.route(origin + '/**', async route => {
@@ -49,8 +52,16 @@ async function check(browser, scenario, width) {
           return send(project());
         }
         if (url.pathname === '/api/v1/projects/' + projectId + '/creation/generate') {
-          const { request_key } = request.postDataJSON();
+          const { request_key, instruction, base_artifact_id } = request.postDataJSON();
           postedKeys.push(request_key);
+          if (scenario === 'clarify' && postedKeys.length === 1) {
+            clarification = {...responseFor(request_key, 'ready'),
+              result: {version: 1, message: '', question, options: durations, segments: []}};
+            return send(project());
+          }
+          if (scenario === 'clarify' && (base_artifact_id !== clarification.id || instruction !== '30秒')) {
+            return send({error: {message: '未收到所选时长或原问题'}}, 400);
+          }
           if (postedKeys.length === 1 && scenario === 'late') return route.abort('failed');
           if (postedKeys.length === 1 && scenario === 'unknown') return send({error: {message: '服务暂不可用'}}, 503);
           record = responseFor(request_key, scenario === 'failed' && postedKeys.length === 1 ? 'failed' : 'ready');
@@ -81,6 +92,21 @@ async function check(browser, scenario, width) {
     } else if (scenario === 'failed') {
       await page.getByText('剧本生成失败，可以重试。', {exact: true}).waitFor();
       await page.getByRole('button', {name: '重试生成剧本'}).click();
+    } else if (scenario === 'clarify') {
+      const choices = page.getByRole('group', {name: question});
+      await choices.getByRole('button', {name: '30秒'}).waitFor();
+      assert.deepEqual(await choices.getByRole('button').allTextContents(), durations);
+      assert.equal(await page.getByText('已保存在云端', {exact: true}).count(), 0);
+      assert.equal(await page.getByRole('textbox', {name: '导演聊天输入'}).getAttribute('placeholder'),
+        '也可以在这里输入你的答案…');
+      const buttons = await choices.getByRole('button').all();
+      const boxes = await Promise.all(buttons.map(choice => choice.boundingBox()));
+      assert.ok(boxes.every(box => box.x >= 0 && box.x + box.width <= width && box.height >= 44));
+      for (const [index, box] of boxes.slice(1).entries()) {
+        const previous = boxes[index];
+        assert.ok(box.y - previous.y - previous.height >= 7 || box.x - previous.x - previous.width >= 7);
+      }
+      await choices.getByRole('button', {name: '30秒'}).click();
     }
     await page.getByRole('heading', {name: '剧本草稿 · v2'}).waitFor({timeout: 14000});
     if (scenario === 'late') {
@@ -92,6 +118,10 @@ async function check(browser, scenario, width) {
     } else if (scenario === 'unknown') {
       assert.equal(postedKeys.length, 2);
       assert.equal(postedKeys[0], postedKeys[1]);
+    } else if (scenario === 'clarify') {
+      assert.equal(postedKeys.length, 2);
+      assert.equal(await page.getByRole('group', {name: question}).count(), 0);
+      await page.getByText('已保存在云端', {exact: true}).waitFor();
     } else {
       assert.equal(postedKeys.length, 0);
     }
@@ -105,7 +135,8 @@ async function check(browser, scenario, width) {
 (async () => {
   const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_PATH || undefined});
   try {
-    const cases = [['late', 1366], ['unknown', 390], ['failed', 390], ['refresh', 1366]];
+    const cases = [['late', 1366], ['unknown', 390], ['failed', 390], ['refresh', 1366],
+      ['clarify', 1366], ['clarify', 320]];
     const selected = cases.filter(([scenario]) => !process.argv[2] || process.argv[2] === scenario);
     assert.ok(selected.length, 'Unknown recovery case');
     const results = await Promise.allSettled(selected.map(([scenario, width]) => check(browser, scenario, width)));

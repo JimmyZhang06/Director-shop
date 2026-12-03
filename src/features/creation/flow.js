@@ -110,7 +110,7 @@ function resolveGeneration(flow, record, renderAll) {
   flow.generation = null;
   if (record.status === 'ready') {
     flow.error = '';
-    flow.success = flow.example ? '示例进度已保存' : '已保存在云端';
+    flow.success = record.result.question ? '' : (flow.example ? '示例进度已保存' : '已保存在云端');
     if (record.kind !== 'script') flow.selected = record.id;
     setTarget(flow, record.kind, record, {shotId: modifiedShot});
     if (flow.shotId) flow.viewedShots.set(record.id, flow.shotId);
@@ -346,6 +346,7 @@ export function renderCreationFlow(stream, renderAll) {
   const idle = !flow.busy && !active && !checking;
   const editable = flow.example || writers.has(project?.role);
   const canGenerate = flow.example || creators.has(project?.role);
+  const currentScript = latest(flow, 'script');
   const stageUrl = stage => projectUrl(project.id) + '&stage=' + stage;
   const openArtifact = item => {
     flow.selected = item.id;
@@ -468,9 +469,22 @@ export function renderCreationFlow(stream, renderAll) {
       }
       if (item.result.question) {
         const question = node('div', '', 'director-reply studio-question');
-        question.append(markdown(item.result.question));
-        if (item === latest(flow, 'script') && idle && canGenerate) {
-          for (const option of item.result.options) question.append(button(option, () => void generate(flow, 'script', option, renderAll)));
+        const prompt = markdown(item.result.question);
+        question.append(prompt);
+        if (item === currentScript && canGenerate && item.result.options?.length) {
+          prompt.id = 'studio-question-' + item.id;
+          const options = node('div', '', 'studio-actions studio-question-options');
+          options.setAttribute('role', 'group');
+          options.setAttribute('aria-labelledby', prompt.id);
+          for (const option of item.result.options) {
+            const control = button(option, () => {
+              setTarget(flow, 'script', item);
+              void generate(flow, 'script', option, renderAll);
+            });
+            control.disabled = !idle;
+            options.append(control);
+          }
+          question.append(options);
         }
         stream.append(question);
         continue;
@@ -585,7 +599,8 @@ export function renderCreationFlow(stream, renderAll) {
     composerTarget.append(button('打开最新版本', () => choose(flow.kind)));
     input.disabled = true;
   }
-  input.placeholder = flow.shotId || flow.field ? '说说想怎么改「' + targetLabel + '」' :
+  input.placeholder = target === currentScript && target?.result.question ? '也可以在这里输入你的答案…' :
+    flow.shotId || flow.field ? '说说想怎么改「' + targetLabel + '」' :
     project?.records?.length ? '说说想怎么改' + kinds[flow.kind] + '…' : '今天想拍什么？';
   document.getElementById('btnSendChat').disabled = input.disabled;
   const sent = flow.sent || (generation?.uncertain ? generation.payload.instruction : '');

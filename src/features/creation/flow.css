@@ -39,6 +39,14 @@
   border-color: transparent; color: white; background: linear-gradient(135deg, #272b30, #3e3a36);
 }
 .inline-creation .studio-button:disabled { opacity: .5; cursor: default; }
+.inline-creation .studio-question .studio-question-options { gap: 8px 10px; margin-top: 12px; }
+.inline-creation .studio-question-options .studio-button {
+  min-width: 64px; min-height: 44px; padding-inline: 14px; border-radius: 14px;
+  background: #ffffff80; font-size: 15px;
+}
+.inline-creation .studio-question-options .studio-button:hover:not(:disabled) {
+  border-color: #6b84a38c; background: #fff;
+}
 .inline-creation :where(button, a, summary, input, textarea):focus-visible { outline: 2px solid #6687b7; outline-offset: 3px; }
 .inline-creation :where(.studio-time, .studio-subtle, .studio-status, .studio-changes, .studio-chip) { color: #4a5768; font-size: 14px; }
 .inline-creation .studio-user-note {
