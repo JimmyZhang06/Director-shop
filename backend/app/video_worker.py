@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from . import image_provider, image_worker, object_storage, video_provider
 from .assets import STORE_ERRORS
 from .db import engine
+from .media_models import DASHSCOPE_KIND
 from .models import Asset, Provider, VideoJob, now
 from .providers import ProviderError
 from .telemetry import record_generation
@@ -46,24 +47,33 @@ def step():
     if not claimed:
         return False
     job, provider, frame = claimed
+    archive_required = provider.kind == DASHSCOPE_KIND
     video = None
     status, remote_id, url = "processing", job.remote_id, None
     try:
         if job.status == "submitting":
             remote_id = video_provider.submit(provider, job.prompt, model=job.model_path or video_provider.MODEL,
                                               duration=job.duration_seconds or 5, aspect_ratio=job.aspect_ratio or "9:16",
-                                              image=image_provider.image_data(frame) if frame else None)
+                                              image=image_provider.image_data(frame, provider_kind=provider.kind, portrait=archive_required) if frame else None)
         else:
             url = video_provider.poll(provider, job.remote_id)
             if url:
                 status = "completed"
-                if job.model_id:
+                if job.model_id or archive_required:
                     try:
-                        candidate = image_provider.download_media(url, 40 * 1024**2)
+                        candidate = image_provider.download_media(url, 40 * 1024**2, provider_kind=provider.kind)
                         if candidate[4:8] == b"ftyp":
                             video = candidate
+                        elif archive_required:
+                            raise video_provider.VideoRejected("DashScope did not return an MP4")
+                    except video_provider.VideoRejected:
+                        if archive_required:
+                            raise
+                        log.warning("Generated video could not be archived job=%s", job.id)
                     except ProviderError:
                         log.warning("Generated video could not be downloaded for archive job=%s", job.id)
+                if archive_required and video is None:
+                    status = "processing"
     except video_provider.VideoRejected:
         status = "failed"
     except ProviderError:
@@ -80,6 +90,8 @@ def step():
                     object_storage.put(key, video, "video/mp4")
                 except STORE_ERRORS:
                     log.warning("Generated video could not be archived job=%s", job.id)
+                    if archive_required:
+                        status = "processing"
                 else:
                     asset = Asset(id=job.id, workspace_id=job.workspace_id, project_id=job.project_id,
                                   name=f"{job.shot_id} · 视频", kind="generated_video", storage_key=key,
@@ -87,7 +99,7 @@ def step():
                     db.add(asset)
                     db.flush()
                     stored.asset_id = asset.id
-            stored.status, stored.remote_id, stored.video_url = status, remote_id, url
+            stored.status, stored.remote_id, stored.video_url = status, remote_id, None if archive_required else url
             stored.next_poll = now() + timedelta(seconds=8)
             record_generation(db, "video.generate", stored, status)
     return True

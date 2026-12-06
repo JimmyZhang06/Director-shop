@@ -4,8 +4,9 @@ import { initPlanner } from './planner.js';
 import { state, loadPreset } from '../../app/state.js';
 import { showToast } from '../../shared/dom.js';
 import { ASSETS } from '../../data/assets.js';
-import { projects } from '../../services/project-api.js';
+import { creation, projects } from '../../services/project-api.js';
 import { updateRoute, workbenchUrl } from '../../app/router.js';
+import { latest, saveFlow } from '../creation/artifacts.js';
 
 const motions = {
   '温柔定格': 'kb-static', '慢慢推进': 'kb-push', '柔和横移': 'kb-pan', '轻轻拉远': 'kb-pull',
@@ -13,6 +14,12 @@ const motions = {
 const assetKeys = new Map(Object.entries(ASSETS).map(([key, url]) => [url, key]));
 const writableRoles = ['workspace_owner', 'workspace_admin', 'creator', 'editor'];
 const editorDrafts = new Map();
+const draftKey = project => project.draftArtifact ? `${project.id}/${project.draftArtifact}` : project.id;
+
+export function currentStoryboardDraft(project) {
+  const draft = project?.confirmed_script_id && latest({project}, 'storyboard');
+  return draft?.result.shots?.length && draft.id !== project.confirmed_storyboard_id ? draft : null;
+}
 
 function serializeShots(shots = editorState.shots) {
   return shots.map(({ id, role, duration, shotSize, cameraMotion, transition, lighting, script, prompt, image, altImage, image_prompt, video_prompt }) => {
@@ -43,7 +50,7 @@ function matches(snapshot) {
 }
 
 function applyProject(detail, { reset = false, preserveDraft = false } = {}) {
-  const draft = reset ? editorDrafts.get(detail.id) : null;
+  const draft = reset ? editorDrafts.get(draftKey(detail)) : null;
   if (reset) loadPreset(detail.preset);
   const latest = detail.versions.at(-1);
   const savedShots = hydrateShots(latest.shots);
@@ -74,7 +81,7 @@ function applyProject(detail, { reset = false, preserveDraft = false } = {}) {
 export function rememberEditorDraft() {
   const project = state.cloudProject;
   if (!project) return;
-  editorDrafts.set(project.id, {
+  editorDrafts.set(draftKey(project), {
     saved: project.saved,
     shotId: editorState.activeShotId,
     shots: matches(project.saved) ? null : structuredClone(editorState.shots),
@@ -86,7 +93,48 @@ export function clearEditorDrafts() {
 }
 
 export function hasSavedStoryboard() {
-  return Boolean(state.cloudProject && matches(state.cloudProject.saved));
+  const project = state.cloudProject;
+  return Boolean(project && !project.draftArtifact && !project.storyboard_needs_confirmation && matches(project.saved));
+}
+
+export function openStoryboardDraft(detail, artifact) {
+  applyProject({...detail, draftArtifact: artifact.id, turns: [], versions: [{
+    number: artifact.result.version, label: '待确认分镜', shots: artifact.result.shots,
+  }]}, {reset: true});
+}
+
+export async function confirmEditorStoryboard(renderAll) {
+  const project = state.cloudProject;
+  const flow = state.creationFlow;
+  if (!project?.draftArtifact || !writableRoles.includes(project.role) || project.busy || flow?.busy) return;
+  try {
+    const shots = serializeShots();
+    const revision = flow.project.revision;
+    const signature = JSON.stringify({revision, shots});
+    if (project.confirmRequest?.signature !== signature) {
+      project.confirmRequest = {signature, key: crypto.randomUUID()};
+    }
+    project.busy = true;
+    renderAll();
+    const detail = await creation.confirm(project.id, project.draftArtifact, {
+      shots, expected_revision: revision, request_key: project.confirmRequest.key,
+    });
+    if (state.cloudProject !== project) return;
+    saveFlow(flow, detail);
+    const confirmed = detail.storyboard.shots;
+    const key = draftKey(project);
+    editorDrafts.delete(key);
+    const saved = JSON.stringify(serializeShots(hydrateShots(confirmed)));
+    editorDrafts.set(project.id, {saved, shotId: editorState.activeShotId, shots: null});
+    project.saved = JSON.stringify(serializeShots());
+    updateRoute(workbenchUrl({project: project.id, stage: 'editor'}), {replace: true});
+    showToast('分镜已确认。可以为需要的镜头生成关键帧。');
+  } catch (error) {
+    if (state.cloudProject === project) showToast(error.message);
+  } finally {
+    project.busy = false;
+    if (state.cloudProject === project) renderAll();
+  }
 }
 
 export async function openSavedProject(id, {signal} = {}) {
@@ -105,6 +153,7 @@ export function canLeaveCloudProject() {
 async function saveCurrent() {
   const project = state.cloudProject;
   if (!project || !writableRoles.includes(project.role)) throw new Error('没有保存分镜的权限');
+  if (project.draftArtifact || project.storyboard_needs_confirmation) throw new Error('请先确认当前剧本的分镜。');
   if (project.busy) throw new Error('请等待当前操作完成');
   if (project.draftConflict) throw new Error('云端分镜已更新。可以把当前草稿另存为新项目。');
   const shots = serializeShots();
@@ -147,21 +196,22 @@ export async function sendCloudChat(text) {
 export function refreshCloudStoryboardTools() {
   const tools = document.getElementById('cloudStoryboardTools');
   const project = state.cloudProject;
+  const archive = state.creationFlow?.archive;
   const busy = Boolean(project?.busy || tools.dataset.busy === 'true');
   const saved = hasSavedStoryboard();
   const save = tools.querySelector('[data-save]');
   const planner = tools.querySelector('[data-plan]');
-  save.hidden = !writableRoles.includes(project?.role);
+  save.hidden = !writableRoles.includes(project?.role) || Boolean(project.draftArtifact || project.storyboard_needs_confirmation);
   save.disabled = busy || saved;
-  planner.hidden = !writableRoles.slice(0, 3).includes(project?.role);
+  planner.hidden = !writableRoles.slice(0, 3).includes(project?.role) || Boolean(project.draftArtifact || project.storyboard_needs_confirmation);
   planner.disabled = busy || !saved;
-  tools.querySelector('[data-state]').textContent = project
-    ? (saved ? '分镜已保存' : '分镜有未保存的修改')
+  tools.querySelector('[data-state]').textContent = archive ? '历史示例 · 已保存分镜' : project
+    ? (project.draftArtifact ? '分镜草稿 · 待确认' : project.storyboard_needs_confirmation ? '当前剧本的分镜待确认' : saved ? '分镜已保存' : '分镜有未保存的修改')
     : '当前分镜是本地草稿';
 
   const copy = document.getElementById('copyStoryboard');
   const available = session.workspaces.filter(item => writableRoles.slice(0, 3).includes(item.role));
-  copy.hidden = !available.length;
+  copy.hidden = archive || !available.length;
   const workspace = copy.querySelector('select');
   const ids = available.map(item => item.id).join(',');
   if (workspace.dataset.workspaces !== ids) {

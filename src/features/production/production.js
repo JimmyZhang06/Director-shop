@@ -6,8 +6,8 @@ import { escapeHtml, showToast } from '../../shared/dom.js';
 import { getTotalDuration, getEstimatedCost, formatTime, getShotRanges } from '../storyboard/model.js';
 import { playGearTick, toggleAmbientSound } from './audio.js';
 import { exportPackage } from './export.js';
-import { initGearScrubber, renderGearTicks, updateMonitor } from './timeline.js';
-import { openCloudVideos } from './cloud-video.js';
+import { initGearScrubber, renderGearTicks, seekProduction, updateMonitor } from './timeline.js';
+import { clipUrl, listCloudVideos, openCloudVideos } from './cloud-video.js';
 import { renderIcons } from '../../shared/icons.js';
 import { goToStage } from '../../app/router.js';
 
@@ -17,10 +17,16 @@ let originalProgress;
 let playbackTimer;
 let monitorFrame;
 let confirmTrigger;
+let cloudMonitor;
+let clipDialog;
+const jobStatus = {queued: '排队中', submitting: '正在提交', processing: '生成中', completed: '已生成', failed: '生成失败'};
 
 export function renderProduction() {
   const ranges = getShotRanges();
   const totalDur = getTotalDuration();
+  const archive = Boolean(state.creationFlow?.archive);
+  const cloud = state.cloudProject;
+  document.getElementById('stage-production').toggleAttribute('data-cloud', Boolean(cloud));
 
   document.getElementById('prodProjectTitle').textContent = state.projectTitle;
   document.getElementById('prodCostPill').textContent = `预计 ¥${getEstimatedCost()}`;
@@ -37,16 +43,90 @@ export function renderProduction() {
   else if (productionState.status === 'approved') mainBtn.textContent = '✓ 已锁定成片（可重新生成）';
   else mainBtn.textContent = '确认并开始生成视频';
 
-  if (state.cloudProject) {
-    document.getElementById('prodCostPill').textContent = '每镜占用 1 次额度';
-    document.getElementById('prodStatusLabel').textContent = '从已保存的分镜生成 AI 镜头';
-    mainBtn.textContent = 'AI 镜头生成与记录';
+  const film = document.getElementById('archiveFilm');
+  film.hidden = !archive;
+  document.getElementById('monitorImg').hidden = archive;
+  document.getElementById('productionPlayback').classList.toggle('hidden', archive || Boolean(cloud));
+  document.getElementById('productionQC').hidden = archive || Boolean(cloud);
+  document.getElementById('archiveFilmDownloads').classList.toggle('hidden', !archive);
+  document.getElementById('archiveFilmDownloads').hidden = !archive;
+  mainBtn.hidden = archive;
+  document.getElementById('btnExportPackage').classList.toggle('hidden', archive);
+  document.getElementById('btnBackToEdit').textContent = archive ? '查看分镜' : '返回改分镜';
+  document.getElementById('prodResolution').textContent = archive ? '9:16 · 720×1280' : '9:16 · 1080×1920';
+  if (archive) {
+    const saved = state.creationFlow.project.film;
+    if (film.getAttribute('src') !== saved.video) {
+      film.src = saved.video;
+      film.poster = saved.poster;
+    }
+    document.getElementById('archiveFilmDownload').href = saved.video;
+    document.getElementById('archiveSubtitlesDownload').href = saved.subtitles;
+    document.getElementById('prodCostPill').textContent = `${ranges.length} 镜 · ${totalDur} 秒`;
+    document.getElementById('prodStatusLabel').textContent = '历史示例 · 成片已保存';
+  } else if (film.hasAttribute('src')) {
+    film.removeAttribute('src');
+    film.removeAttribute('poster');
+    film.load();
   }
 
+  const cloudAction = document.getElementById('cloudProductionAction');
+  cloudAction.hidden = !cloud;
+  document.getElementById(cloud ? 'cloudProductionAction' : 'localProductionAction').append(mainBtn);
+  if (cloud) {
+    document.getElementById('prodCostPill').textContent = '每镜占用 1 次额度';
+    document.getElementById('prodStatusLabel').textContent = '分镜预览 · 单镜视频在镜头列表播放';
+    mainBtn.textContent = 'AI 镜头生成与记录';
+    mainBtn.disabled = Boolean(cloud.busy);
+    if (cloudMonitor?.project !== cloud) {
+      cloudMonitor?.controller.abort();
+      cloudMonitor = {project: cloud, controller: new AbortController(), jobs: []};
+      void refreshCloudClips(cloudMonitor);
+    }
+  } else {
+    mainBtn.disabled = false;
+  }
+
+  renderProductionShots(ranges, archive);
+
+  renderLocalReview(totalDur);
+
+  document.getElementById('productionShotRail').classList.toggle('hidden', archive);
+  const track = document.getElementById('edlTrack');
+  track.innerHTML = archive ? '' : ranges.map((r, i) => {
+    const pct = totalDur > 0 ? (r.duration / totalDur) * 100 : 25;
+    return `
+      <button data-scrub="${r.start}" data-scrub-id="${r.id}" style="height:${pct}%" class="w-full bg-white/80 hover:bg-white rounded-[10px] px-0.5 flex flex-col items-center justify-center text-center overflow-hidden border border-ink-primary/8 transition-all">
+        <span class="text-[9px] font-mono font-medium text-ink-primary leading-tight">S${i + 1}</span>
+        <span class="text-[8px] font-mono text-ink-muted leading-tight">${r.duration}s</span>
+      </button>
+    `;
+  }).join('') + `<div id="edlPlayhead" class="absolute left-0.5 right-0.5 h-[2px] rounded-full bg-warm-accent shadow-[0_0_6px_rgba(196,132,92,0.75)] pointer-events-none transition-all duration-100" style="top:0%"></div>`;
+
+  track.querySelectorAll('[data-scrub]').forEach(b => {
+    b.addEventListener('click', () => {
+      playGearTick(true);
+      seekProduction(parseFloat(b.dataset.scrub) + 0.05);
+    });
+  });
+
+  renderGearTicks(totalDur, archive ? [] : ranges);
+  updateMonitor();
+  cancelAnimationFrame(monitorFrame);
+  monitorFrame = requestAnimationFrame(updateMonitor);
+}
+
+function renderProductionShots(ranges, archive) {
+  const cloud = state.cloudProject;
+  const currentJobs = cloud && cloudMonitor?.project === cloud
+    ? cloudMonitor.jobs.filter(job => job.version === cloud.versions.at(-1).number) : [];
   const list = document.getElementById('prodShotList');
   list.innerHTML = ranges.map(s => {
-    const badge = s.status === 'selected' ? '已完成' : s.status === 'processing' ? `生成中 ${s.progress}%` : '待生成';
-    const badgeCls = s.status === 'selected' ? 'text-warm-sage bg-warm-sage/12' : s.status === 'processing' ? 'text-warm-accent bg-warm-accent/12' : 'text-ink-muted bg-ink-primary/5';
+    const latest = currentJobs.find(job => job.shot_id === s.id);
+    const completed = currentJobs.find(job => job.shot_id === s.id && job.status === 'completed' && clipUrl(cloud, job));
+    const badge = cloud ? jobStatus[latest?.status] ?? '待生成' : s.status === 'selected' ? '已完成' :
+      s.status === 'processing' ? `生成中 ${s.progress}%` : '待生成';
+    const badgeCls = completed || s.status === 'selected' ? 'text-warm-sage bg-warm-sage/12' : s.status === 'processing' ? 'text-warm-accent bg-warm-accent/12' : 'text-ink-muted bg-ink-primary/5';
     return `
       <div data-prod-jump="${s.id}" class="cursor-pointer bg-white/75 hover:bg-white rounded-xl p-2 border border-ink-primary/6 transition-colors flex items-center gap-2.5">
         <img src="${s.image}" alt="${escapeHtml(s.code)}" class="w-8 h-10 object-cover rounded-lg shrink-0" />
@@ -55,10 +135,14 @@ export function renderProduction() {
             <span class="text-xs font-medium text-ink-primary">${escapeHtml(s.code)} · ${s.duration}s</span>
             <div class="flex items-center gap-1.5">
               <span class="text-[10px] px-2 py-0.5 rounded-full ${badgeCls}">${badge}</span>
-              ${s.status === 'selected' ? `<button data-retry-shot="${s.id}" class="text-[10px] text-ink-muted hover:text-warm-accent underline" title="重试这一镜">重试</button>` : ''}
+              ${s.status === 'selected' && !archive ? `<button data-retry-shot="${s.id}" class="text-[10px] text-ink-muted hover:text-warm-accent underline" title="重试这一镜">重试</button>` : ''}
             </div>
           </div>
-          <div class="text-[11px] text-ink-secondary truncate mt-0.5">${escapeHtml(s.script)}</div>
+          <div class="text-[11px] text-ink-secondary truncate mt-0.5">${escapeHtml(archive ? s.role : s.script)}</div>
+          ${completed ? `<div class="flex flex-wrap items-center gap-1 text-xs">
+            <button type="button" data-play-clip="${escapeHtml(completed.id)}" class="editor-quiet-button">播放单镜</button>
+            ${completed.asset_id ? `<a class="editor-quiet-button inline-flex items-center" href="${escapeHtml(clipUrl(cloud, completed))}" download>下载单镜</a>` : ''}
+          </div>` : ''}
         </div>
       </div>
     `;
@@ -66,9 +150,12 @@ export function renderProduction() {
 
   list.querySelectorAll('[data-prod-jump]').forEach(el => {
     el.addEventListener('click', e => {
-      if (e.target.dataset.retryShot) return;
+      if (e.target.closest('a, button')) return;
       const r = ranges.find(x => x.id === el.dataset.prodJump);
-      if (r) { productionState.currentTime = r.start + 0.05; updateMonitor(); }
+      if (r) {
+        editorState.activeShotId = r.id;
+        seekProduction(r.start + 0.05);
+      }
     });
   });
 
@@ -82,8 +169,69 @@ export function renderProduction() {
       showToast(`${s.code} 已重新生成并更新画面`);
     });
   });
+  for (const button of list.querySelectorAll('[data-play-clip]')) {
+    button.addEventListener('click', () => {
+      const job = currentJobs.find(item => item.id === button.dataset.playClip);
+      const shot = ranges.find(item => item.id === job.shot_id);
+      openClip(cloud, job, shot.code);
+    });
+  }
+}
 
-  // QC Checklist
+async function refreshCloudClips(monitor) {
+  clearTimeout(monitor.timer);
+  if (monitor.loading) {
+    monitor.refresh = true;
+    return;
+  }
+  const {project, controller: {signal}} = monitor;
+  const status = document.getElementById('cloudVideoStatus');
+  status.textContent = '';
+  monitor.loading = true;
+  try {
+    const jobs = await listCloudVideos(project, {signal});
+    if (signal.aborted) return;
+    if (JSON.stringify(jobs) !== JSON.stringify(monitor.jobs)) {
+      monitor.jobs = jobs;
+      renderProductionShots(getShotRanges(), false);
+    }
+  } catch {
+    if (!signal.aborted) status.textContent = '暂时无法读取镜头记录。';
+  } finally {
+    monitor.loading = false;
+    if (!signal.aborted) {
+      if (monitor.refresh) {
+        monitor.refresh = false;
+        void refreshCloudClips(monitor);
+      } else if (monitor.jobs.some(job => ['queued', 'submitting', 'processing'].includes(job.status))) {
+        monitor.timer = setTimeout(() => refreshCloudClips(monitor), 5000);
+      }
+    }
+  }
+}
+
+function openClip(project, job, title) {
+  if (!clipDialog) {
+    clipDialog = document.createElement('dialog');
+    clipDialog.className = 'account-dialog milk-card text-ink-primary w-full';
+    clipDialog.setAttribute('aria-labelledby', 'cloudClipTitle');
+    clipDialog.innerHTML = `
+      <header class="relative pr-10">
+        <h2 id="cloudClipTitle" class="font-serif text-xl"></h2>
+        <form method="dialog"><button class="floating-pill account-close" aria-label="关闭">×</button></form>
+      </header>
+      <video controls playsinline preload="metadata" class="mt-4 max-h-[65dvh] w-full rounded-xl bg-black"></video>`;
+    clipDialog.addEventListener('close', () => clipDialog.querySelector('video').pause());
+    document.body.append(clipDialog);
+  }
+  clipDialog.querySelector('h2').textContent = title;
+  const video = clipDialog.querySelector('video');
+  video.src = clipUrl(project, job);
+  clipDialog.showModal();
+  void video.play().catch(() => {});
+}
+
+function renderLocalReview(totalDur) {
   const qcOk = productionState.qcPassed;
   const qcBadge = document.getElementById('qcBadge');
   qcBadge.textContent = qcOk ? '自动质检通过' : '待运行';
@@ -101,30 +249,6 @@ export function renderProduction() {
       <span class="font-mono text-[10px] shrink-0 ${q.ok ? 'text-warm-sage' : 'text-warm-accent'}">${escapeHtml(q.txt)}</span>
     </div>
   `).join('');
-
-  const track = document.getElementById('edlTrack');
-  track.innerHTML = ranges.map((r, i) => {
-    const pct = totalDur > 0 ? (r.duration / totalDur) * 100 : 25;
-    return `
-      <button data-scrub="${r.start}" data-scrub-id="${r.id}" style="height:${pct}%" class="w-full bg-white/80 hover:bg-white rounded-[10px] px-0.5 flex flex-col items-center justify-center text-center overflow-hidden border border-ink-primary/8 transition-all">
-        <span class="text-[9px] font-mono font-medium text-ink-primary leading-tight">S${i + 1}</span>
-        <span class="text-[8px] font-mono text-ink-muted leading-tight">${r.duration}s</span>
-      </button>
-    `;
-  }).join('') + `<div id="edlPlayhead" class="absolute left-0.5 right-0.5 h-[2px] rounded-full bg-warm-accent shadow-[0_0_6px_rgba(196,132,92,0.75)] pointer-events-none transition-all duration-100" style="top:0%"></div>`;
-
-  track.querySelectorAll('[data-scrub]').forEach(b => {
-    b.addEventListener('click', () => {
-      productionState.currentTime = parseFloat(b.dataset.scrub) + 0.05;
-      playGearTick(true);
-      updateMonitor();
-    });
-  });
-
-  renderGearTicks(totalDur, ranges);
-  updateMonitor();
-  cancelAnimationFrame(monitorFrame);
-  monitorFrame = requestAnimationFrame(updateMonitor);
 }
 
 function startProductionRun(renderAll) {
@@ -172,6 +296,12 @@ function startProductionRun(renderAll) {
 export function cancelProductionRun() {
   clearInterval(runInterval);
   clearTimeout(finishTimer);
+  if (cloudMonitor) {
+    cloudMonitor.controller.abort();
+    clearTimeout(cloudMonitor.timer);
+    cloudMonitor = null;
+  }
+  if (clipDialog?.open) clipDialog.close();
   cancelAnimationFrame(monitorFrame);
   if (originalProgress) {
     for (const {shot, status, progress} of originalProgress) Object.assign(shot, {status, progress});
@@ -185,6 +315,7 @@ export function cancelProductionRun() {
 
 export function stopPlayback() {
   productionState.playing = false;
+  document.getElementById('archiveFilm')?.pause();
   clearInterval(playbackTimer);
   toggleAmbientSound(false);
   const btn = document.getElementById('btnPlayPause');
@@ -215,6 +346,7 @@ function togglePlayback(forcePlay = null) {
 }
 
 export function openConfirmModal() {
+  if (state.creationFlow?.archive) return;
   if (state.cloudProject) {
     openCloudVideos();
     return;
@@ -237,6 +369,18 @@ function closeConfirmation(restoreFocus = true) {
 
 export function initProduction(renderAll) {
   initGearScrubber(stopPlayback);
+  document.addEventListener('cloud-video-queued', () => {
+    if (cloudMonitor) void refreshCloudClips(cloudMonitor);
+  });
+  const film = document.getElementById('archiveFilm');
+  for (const event of ['timeupdate', 'seeking', 'play', 'pause', 'ended']) {
+    film.addEventListener(event, () => {
+      if (state.stage !== 'production' || !state.creationFlow?.archive) return;
+      productionState.playing = !film.paused && !film.ended;
+      productionState.currentTime = film.currentTime;
+      updateMonitor();
+    });
+  }
   document.getElementById('btnPlayPause').addEventListener('click', () => togglePlayback());
   document.getElementById('btnRestartVideo').addEventListener('click', () => { productionState.currentTime = 0; togglePlayback(true); });
   document.getElementById('btnToggleAmbientAudio').addEventListener('click', () => {
@@ -247,7 +391,7 @@ export function initProduction(renderAll) {
     renderIcons();
   });
   document.getElementById('btnStartOrApprove').addEventListener('click', () => {
-    if (productionState.status === 'awaiting_review') {
+    if (!state.cloudProject && productionState.status === 'awaiting_review') {
       productionState.status = 'approved';
       renderProduction();
       showToast('成片已审核通过并记录版本');

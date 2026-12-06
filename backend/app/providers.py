@@ -8,6 +8,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
 
 from .agent.prompts import storyboard_prompt
+from .media_models import DASHSCOPE_KIND, DASHSCOPE_ORIGIN
 from .models import AIModel, AIRoute, Provider
 from .storyboards import AgentReply
 
@@ -69,6 +70,8 @@ def available(provider):
         return True
     if not provider.encrypted_key:
         return False
+    if provider.kind == DASHSCOPE_KIND:
+        return provider.base_url == DASHSCOPE_ORIGIN
     if provider.kind == "openai_compatible":
         try:
             permitted_url(provider.base_url)
@@ -78,6 +81,10 @@ def available(provider):
 
 
 class ProviderError(Exception):
+    pass
+
+
+class GenerationRejected(ProviderError):
     pass
 
 
@@ -165,17 +172,23 @@ class OpenAICompatibleAdapter:
 ADAPTERS = {"mock": MockAdapter(), "openai_compatible": OpenAICompatibleAdapter()}
 
 
-def route_models(db, capability):
+def configured_models(db, capability):
     route = db.get(AIRoute, capability)
-    if route is None:
-        raise HTTPException(503, "尚未配置服务路由")
-    candidates = []
+    if not route:
+        return
     for model_id in (route.primary_model_id, route.fallback_model_id):
         model = db.get(AIModel, model_id) if model_id else None
         if model and model.enabled and model.capability == capability:
             provider = db.get(Provider, model.provider_id)
-            if available(provider):
-                candidates.append((model, provider))
+            if provider and provider.enabled:
+                yield model, provider
+
+
+def route_models(db, capability):
+    configured = list(configured_models(db, capability))
+    candidates = [(model, provider) for model, provider in configured if available(provider)]
     if not candidates:
+        if not configured and db.get(AIRoute, capability) is None:
+            raise HTTPException(503, "尚未配置服务路由")
         raise HTTPException(503, "服务路由没有可用模型")
     return candidates

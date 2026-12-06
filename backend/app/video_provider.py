@@ -6,16 +6,11 @@ from urllib.parse import urlsplit
 import httpx
 from cryptography.fernet import InvalidToken
 
-from .providers import ProviderError, cipher
+from . import dashscope_media
+from .media_models import DASHSCOPE_KIND, FAL_IMAGE_VIDEO as IMAGE_MODEL, FAL_QUEUE as QUEUE, FAL_TEXT_VIDEO as MODEL
+from .providers import GenerationRejected as VideoRejected, ProviderError, cipher
 
-QUEUE = "https://queue.fal.run"
-MODEL = "fal-ai/kling-video/v3/standard/text-to-video"
-IMAGE_MODEL = "fal-ai/kling-video/v3/standard/image-to-video"
 REQUESTS = QUEUE + "/fal-ai/kling-video/requests"
-
-
-class VideoRejected(ProviderError):
-    pass
 
 
 def call(provider, method, url, **kwargs):
@@ -34,6 +29,9 @@ def call(provider, method, url, **kwargs):
 
 
 def submit(provider, prompt, *, model=MODEL, duration=5, aspect_ratio="9:16", image=None):
+    if provider.kind == DASHSCOPE_KIND:
+        return dashscope_media.submit_video(provider, prompt[:1500], model=model, duration=duration,
+                                            aspect_ratio=aspect_ratio, image=image)
     payload = {"prompt": prompt, "duration": str(duration), "aspect_ratio": aspect_ratio,
                "generate_audio": False, "enable_safety_checker": True}
     if model == IMAGE_MODEL:
@@ -50,6 +48,8 @@ def submit(provider, prompt, *, model=MODEL, duration=5, aspect_ratio="9:16", im
 
 
 def poll(provider, remote_id):
+    if provider.kind == DASHSCOPE_KIND:
+        return dashscope_media.poll_video(provider, remote_id)
     try:
         url = f"{REQUESTS}/{remote_id}"
         result = call(provider, "GET", url + "/status")

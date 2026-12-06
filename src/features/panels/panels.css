@@ -37,6 +37,73 @@
   padding-bottom: calc(1.5rem + var(--dock-clearance));
 }
 
+[data-shop-example][aria-pressed="true"] {
+  background: #1e2227;
+  border-color: #1e2227;
+  color: #fff;
+}
+
+.sample-product-photos {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  min-height: 12rem;
+  background: #ded7cc;
+}
+
+.sample-product-photos figure { height: clamp(12rem, 35vw, 20rem); }
+.sample-product-photos figcaption {
+  position: absolute;
+  bottom: .5rem;
+  left: .5rem;
+  right: .5rem;
+  width: fit-content;
+  padding: .25rem .5rem;
+  border-radius: .5rem;
+  background: #22262bd9;
+  color: #fff;
+  font-size: .6875rem;
+}
+
+.reference-overview {
+  display: grid;
+  grid-template-columns: minmax(7.25rem, 34%) minmax(0, 1fr);
+  align-items: center;
+}
+
+.reference-overview > :is(img, video) {
+  display: block;
+  width: 100%;
+  max-height: 19rem;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  background: #252422;
+}
+
+.reference-overview > video { object-fit: contain; }
+
+.sample-data-table :is(th, td) {
+  border-bottom: 1px solid #1e22271a;
+  padding: .5rem .25rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sample-data-table th:first-child { text-align: left; }
+.sample-data-table thead th { font-size: .75rem; font-weight: 600; }
+.sample-data-table tbody th { font-weight: 500; }
+
+.sample-review-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+@media (min-width: 1024px) {
+  .sample-review-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+}
+
 .sky-choice[aria-pressed="true"] {
   outline: 2px solid #5a769d;
   outline-offset: -2px;

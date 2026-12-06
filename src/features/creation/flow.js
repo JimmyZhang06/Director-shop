@@ -1,9 +1,9 @@
 import { state } from '../../app/state.js';
-import { currentRoute, updateRoute, workbenchUrl } from '../../app/router.js';
+import { currentRoute, goToStage, updateRoute, workbenchUrl } from '../../app/router.js';
 import { creation } from '../../services/project-api.js';
 import { thinkingIndicator } from '../../shared/conversation.js';
 import { showToast } from '../../shared/dom.js';
-import { archiveCard, archiveShotMedia } from '../cases/shiguang.js';
+import { archiveCard } from '../cases/shiguang.js';
 import { canRebaseSegment, checkReceipt, draftKey, latest, revisionKey, saveRevisionDraft, setTarget } from './artifacts.js';
 import { confirm, copyExampleProject, creators, generate, revise, saveBrief, sendCreationMessage, writers } from './operations.js';
 import { readBoard, readScript, scriptDelivery, scriptEdits } from './reading.js';
@@ -19,7 +19,6 @@ let view;
 export function stopCreationView() {
   disposePreview();
   disposePreview = () => {};
-  view?.thread.querySelectorAll('.studio-archive video').forEach(video => video.pause());
   if (view) view.threadState = undefined;
 }
 
@@ -186,6 +185,8 @@ export function renderCreationFlow(stream, renderAll) {
   const currentScript = latest(flow, 'script');
   const unified = project?.director_chat || flow.archive;
   const stageUrl = stage => workbenchUrl({project: project.id, stage});
+  const boardUrl = item => workbenchUrl({project: project.id, stage: 'editor',
+    draft: item.id === project.confirmed_storyboard_id ? undefined : item.id});
   const openArtifact = (item, {prompts = false} = {}) => {
     if (unified && !flow.reading) {
       flow.conversationScroll = scroll.scrollTop;
@@ -247,7 +248,6 @@ export function renderCreationFlow(stream, renderAll) {
     view.threadState = threadState;
     disposePreview();
     disposePreview = () => {};
-    if (flow.archive) view.thread.querySelectorAll('video').forEach(video => video.pause());
     view.thread.replaceChildren();
     view.readingAction = view.readingMenu = null;
     const intro = node('header', '', 'studio-intro');
@@ -260,15 +260,16 @@ export function renderCreationFlow(stream, renderAll) {
       const approvedId = kind === 'script' ? project?.confirmed_script_id : kind === 'storyboard' ? project?.confirmed_storyboard_id : null;
       const artifact = project?.records.find(item => item.id === approvedId) || latest(flow, kind);
       if (artifact && !artifact.result.question) {
-        const open = button(label, () => openArtifact(artifact));
-        if (flow.archive && kind === 'storyboard') open.setAttribute('data-archive-board', '');
-        actions.append(open);
+        const open = flow.archive && kind === 'storyboard' ? () => goToStage('editor') : () => openArtifact(artifact);
+        actions.append(button(label, open));
       }
     }
     if (flow.archive) {
-      actions.append(button('看成片', () => view.thread.querySelector('#shiguang-final')?.scrollIntoView({block: 'start'})));
-    } else if (project?.storyboard && !flow.example) {
-      actions.append(link(unified ? '继续改分镜' : '编辑分镜', stageUrl('editor')), link(unified ? '去制作' : '制作视频', stageUrl('production')));
+      actions.append(button('看成片', () => goToStage('production')));
+    } else if (project && !flow.example && !flow.reading) {
+      const board = latest(flow, 'storyboard');
+      if (board?.result.shots?.length) actions.append(link('进入改分镜', boardUrl(board)));
+      else if (project.storyboard && !project.storyboard_needs_confirmation) actions.append(link('编辑分镜', stageUrl('editor')));
     }
     if (unified && project.confirmed_script_id && latest(flow, 'storyboard') && !latest(flow, 'text') && canGenerate) {
       const words = button('整理文字稿', () => choose('text'));
@@ -348,8 +349,8 @@ export function renderCreationFlow(stream, renderAll) {
           if (item.channel === 'voice') message.prepend(node('span', '语音 · ', 'studio-subtle'));
           view.thread.append(message);
         }
-        if (flow.archive && item.kind === 'archive') {
-          view.thread.append(archiveCard(item, copy));
+        if (flow.archive && (item.kind === 'storyboard' || item.kind === 'archive')) {
+          view.thread.append(archiveCard(item));
           continue;
         }
         if (item.status === 'generating') {
@@ -383,7 +384,9 @@ export function renderCreationFlow(stream, renderAll) {
           const response = node('article', '', 'director-reply studio-question');
           response.append(markdown(item.result.message));
           const artifact = [...project.records, ...(flow.olderRecords ?? [])].find(record => record.id === item.result.artifact_id);
-          if (artifact) response.append(button('打开成果', () => openArtifact(artifact)));
+          if (artifact?.kind === 'storyboard' && artifact === latest(flow, 'storyboard') && !flow.example && !flow.archive) {
+            response.append(link('进入改分镜', boardUrl(artifact)));
+          } else if (artifact) response.append(button('打开成果', () => openArtifact(artifact)));
           const suggestion = item.result.script_suggestion;
           const base = suggestion && project.records.find(record => record.id === suggestion.artifact_id);
           if (base) response.append(button('查看本段建议', () => {
@@ -398,7 +401,7 @@ export function renderCreationFlow(stream, renderAll) {
               void sendCreationMessage('请按刚才的方向写一版剧本。', renderAll);
             }));
           }
-          if (item.result.stage) response.append(link(item.result.stage === 'editor' ? '打开分镜' : '去制作', stageUrl(item.result.stage)));
+          if (item.result.stage) response.append(link(item.result.stage === 'editor' ? '打开分镜' : '看成片', stageUrl(item.result.stage)));
           view.thread.append(response);
           continue;
         }
@@ -490,7 +493,7 @@ export function renderCreationFlow(stream, renderAll) {
           const board = history.map(entry => entry.item).filter(entry => entry.kind === 'storyboard' && entry.source_script_id === item.id && entry.status === 'ready')
             .sort((a, b) => (b.result.version || 0) - (a.result.version || 0))[0];
           const storyboard = board ? {label: unified ? '查看分镜' : '查看逐镜提示词', open: () => openArtifact(board, {prompts: !unified})} :
-            approved && idle && canGenerate ? {label: '生成分镜和提示词', open: () => choose('storyboard')} : null;
+            approved && idle && canGenerate ? {label: '生成分镜', open: () => choose('storyboard')} : null;
           if (unified && flow.reading) {
             const lastNote = project.records.findLast(record => record.result?.script_suggestion?.artifact_id === item.id ||
               (record.kind === 'conversation' && record.base_artifact_id === item.id && record.segment_index != null));
@@ -549,7 +552,10 @@ export function renderCreationFlow(stream, renderAll) {
             document.getElementById('chatInput').focus();
           } : null}));
         else {
+          const inEditor = unified && !flow.example && !flow.archive;
           const boardOptions = {...settings, changes, sample: flow.example, editShot: flow.promptEdit,
+          canConfirm: settings.canConfirm && !inEditor,
+          editor: inEditor && current && !item.result.question ? boardUrl(item) : null,
           sourceVersion: sourceScript?.result?.version,
           showPrompts: flow.promptVisibility?.get(item.id) ?? !unified,
           setShowPrompts: open => { (flow.promptVisibility ??= new Map()).set(item.id, open); },
@@ -570,25 +576,27 @@ export function renderCreationFlow(stream, renderAll) {
             renderAll();
             document.getElementById('chatInput').focus();
           } : null,
-          production: approved && project.storyboard && !flow.example && !flow.archive ? stageUrl('production') : null,
           onDispose: dispose => { disposePreview = dispose; }};
           if (unified && flow.reading && !flow.boardAdvanced) {
             const reader = readBoard(item, {...boardOptions, title: project.title, approved, onView: boardOptions.viewShot,
               share: !flow.example && !flow.archive ? shot => copy(new URL(workbenchUrl({project: project.id, board: item.id, shot}), location.origin).href) : null,
-              renderShotMedia: flow.archive ? (shot, index) => archiveShotMedia(shot, index, copy) : null,
               detail: !flow.archive ? () => { flow.boardAdvanced = true; (flow.promptVisibility ??= new Map()).set(item.id, true); renderAll(); } : null});
             view.readingAction = reader.action;
             view.readingMenu = reader.menu;
             detail.append(reader.body);
-          } else detail.append(storyboardPanel(item, boardOptions));
+          } else {
+            detail.append(storyboardPanel(item, boardOptions));
+            if (boardOptions.editor) detail.append(link('进入改分镜', boardOptions.editor));
+          }
         }
         view.thread.append(detail);
       }
-      if (project.confirmed_script_id && !project.storyboard && (!unified || !latest(flow, 'storyboard'))) {
+      if (project.confirmed_script_id && (!project.storyboard || project.storyboard_needs_confirmation) &&
+          (!unified || (!flow.reading && !latest(flow, 'storyboard')))) {
         const next = node('section', '', 'director-reply studio-question');
         next.append(node('h2', '剧本已确认，接下来想做什么？', 'font-serif text-lg'));
         const choices = node('div', '', 'studio-actions');
-        for (const [label, kind] of [['先看分镜', 'storyboard'], ['直接文字创作', 'text']]) {
+        for (const [label, kind] of [[unified ? '生成分镜' : '先看分镜', 'storyboard'], ['直接文字创作', 'text']]) {
           const control = button(label, () => choose(kind), kind === 'storyboard');
           control.disabled = !latest(flow, kind) && (!idle || !canGenerate);
           choices.append(control);

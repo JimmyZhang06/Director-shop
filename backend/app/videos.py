@@ -6,17 +6,18 @@ from pydantic import BaseModel, Field
 
 from sqlalchemy import select
 
+from .media_models import CAPABILITIES, DASHSCOPE_KIND, matches
 from .models import AIAccessPolicy, Asset, ImageJob, VideoJob, Workspace
-from .video_provider import IMAGE_MODEL, MODEL
 from .projects import Revision
-from .project_store import CREATORS, latest_version, project_access, require_revision
-from .providers import route_models
-from .quotas import count_video_usage, today
+from .project_store import CREATORS, latest_version, project_access, require_revision, storyboard_needs_confirmation
+from .providers import configured_models, route_models
+from .quotas import count_video_usage, daily_usage, today
 from .security import CurrentUser, Db
 from .storyboards import ShotId
 
 router = APIRouter(tags=["videos"])
 CAPABILITY = "video.generate"
+IMAGE_CAPABILITY = "image.generate"
 
 
 class VideoInput(BaseModel):
@@ -46,6 +47,39 @@ def list_videos(project_id: UUID, user: CurrentUser, db: Db):
     return [video_view(job) for job in jobs]
 
 
+@router.get("/projects/{project_id}/media-availability")
+def media_availability(project_id: UUID, user: CurrentUser, db: Db):
+    project, role = project_access(db, project_id, user.id)
+    blocked = ("当前角色仅可查看生成记录" if role not in CREATORS else
+               "请先确认当前剧本的分镜" if storyboard_needs_confirmation(db, project_id) or not latest_version(db, project) else "")
+    if blocked:
+        return {mode: {"available": False, "remaining": 0, "reason": blocked} for mode in CAPABILITIES}
+    usage = {entry["capability"]: entry for entry in daily_usage(db, project.workspace_id, user.id, role)["items"]}
+    models = {}
+    pending_keys = {}
+    for capability in (IMAGE_CAPABILITY, CAPABILITY):
+        pending_keys[capability] = [(model, provider) for model, provider in configured_models(db, capability)
+                                   if provider.kind == DASHSCOPE_KIND and not provider.encrypted_key]
+        try:
+            models[capability] = route_models(db, capability)
+        except HTTPException as error:
+            if error.status_code != 503:
+                raise
+            models[capability] = []
+    availability = {}
+    for mode, capability in CAPABILITIES.items():
+        quota = usage[capability]
+        if any(matches(mode, model, provider) for model, provider in models[capability]):
+            reason = ("当前角色未开通生成额度" if not quota["limit"] else
+                      "今日生成额度已用完" if not quota["remaining"] else "")
+        else:
+            reason = ("阿里云百炼模型已配置，等待填写 API Key"
+                      if any(matches(mode, model, provider) for model, provider in pending_keys[capability])
+                      else "该生成方式尚未配置模型")
+        availability[mode] = {"available": not reason, "remaining": quota["remaining"], "reason": reason}
+    return availability
+
+
 @router.post("/projects/{project_id}/videos", status_code=202)
 def queue_video(project_id: UUID, data: VideoInput, user: CurrentUser, db: Db):
     project, role = project_access(db, project_id, user.id, CREATORS, lock=True)
@@ -59,8 +93,8 @@ def queue_video(project_id: UUID, data: VideoInput, user: CurrentUser, db: Db):
         return video_view(existing)
     require_revision(project, data.expected_revision)
     version = latest_version(db, project)
-    if version is None:
-        raise HTTPException(409, "请先确认分镜")
+    if version is None or storyboard_needs_confirmation(db, project.id):
+        raise HTTPException(409, "请先确认当前剧本的分镜")
     shot = next((item for item in version.shots if item["id"] == data.shot_id), None)
     if shot is None:
         raise HTTPException(422, "已保存分镜中没有该镜头")
@@ -72,7 +106,6 @@ def queue_video(project_id: UUID, data: VideoInput, user: CurrentUser, db: Db):
     used = count_video_usage(db, project.workspace_id, user.id, today())
     if used >= policy.daily_limit:
         raise HTTPException(429, "已达到今日视频生成额度")
-    expected_model = IMAGE_MODEL if data.keyframe_asset_id else MODEL
     if data.keyframe_asset_id:
         frame = db.get(Asset, data.keyframe_asset_id)
         if not frame or frame.workspace_id != project.workspace_id or frame.project_id != project.id:
@@ -84,10 +117,11 @@ def queue_video(project_id: UUID, data: VideoInput, user: CurrentUser, db: Db):
         ))
         if not reviewed or data.aspect_ratio != "9:16":
             raise HTTPException(409, "请选择当前镜头、当前版本已审核的竖屏关键帧")
+    mode = "image_video" if data.keyframe_asset_id else "text_video"
     route = next(((model, provider) for model, provider in route_models(db, CAPABILITY)
-                  if provider.kind == "fal_video" and model.model_id == expected_model), None)
+                  if matches(mode, model, provider)), None)
     if route is None:
-        raise HTTPException(503, "请配置适用于当前输入的 fal 视频模型")
+        raise HTTPException(503, "请配置适用于当前输入的视频模型")
     model, provider = route
     text = "\n".join(value for value in (shot.get("video_prompt") or shot["prompt"], shot["role"], shot["shotSize"],
                                            shot["cameraMotion"], shot["lighting"]) if value)

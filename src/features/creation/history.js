@@ -1,11 +1,12 @@
 export function progressLabel(progress, words = false) {
   if (!progress) return '';
-  const {script_confirmed, shots, duration, production_started, completed_shots} = progress;
+  const {script_confirmed, shots, duration, production_started, completed_shots, storyboard_needs_confirmation} = progress;
   const pieces = [];
   if (script_confirmed) pieces.push('剧本已确认');
-  if (shots) pieces.push(`分镜已确认 · ${shots} 镜 · ${duration} 秒`);
+  if (storyboard_needs_confirmation) pieces.push(shots ? '当前剧本的分镜待确认' : '等待分镜');
+  else if (shots) pieces.push(`分镜已确认 · ${shots} 镜 · ${duration} 秒`);
   if (words) pieces.push('已有文字稿');
-  if (shots) pieces.push(production_started ? `已生成 ${completed_shots}/${shots} 镜` : '尚未制作');
+  if (shots && !storyboard_needs_confirmation) pieces.push(production_started ? `已生成 ${completed_shots}/${shots} 镜` : '尚未制作');
   return pieces.join(' · ') || '聊想法';
 }
 

@@ -231,31 +231,40 @@ function parseRetention(text) {
   return points;
 }
 
-let selectedReport = 'demo';
+let selectedReport;
 
-export function mountPerformanceReports(host, demo, Chart, isCurrent) {
+export function mountPerformanceReports(host, {demos, renderDemo, Chart, isCurrent}) {
   host.innerHTML = `
-    <div class="grid gap-3 sm:grid-cols-2">
-      <label class="block space-y-2 text-sm font-medium"><span>选择视频或数据集</span><select id="reportVideo" class="${inputStyle}"></select></label>
-      <label class="block space-y-2 text-sm font-medium"><span>导入留存 CSV</span><input id="reportCsv" type="file" accept=".csv,text/csv" class="${fileInputStyle}"></label>
+    <div class="grid items-start gap-3 sm:grid-cols-[1fr_auto]">
+      <label class="block space-y-2 text-sm font-medium"><span>选择视频或数据集</span><select id="reportVideo" aria-label="选择视频或数据集" class="${inputStyle}"></select></label>
+      <details class="rounded-xl border border-ink-primary/10 bg-white/65 p-3 text-sm sm:mt-6">
+        <summary class="cursor-pointer">导入留存 CSV</summary>
+        <label class="mt-3 block"><input id="reportCsv" aria-label="选择留存 CSV" type="file" accept=".csv,text/csv" class="${fileInputStyle}"></label>
+        <p class="mt-2 text-xs leading-relaxed text-ink-secondary">可先选择已上传的视频，或导入独立数据集。CSV 表头为 <code>seconds,retention</code>，留存率为 0–100。</p>
+      </details>
     </div>
-    <p class="text-xs text-ink-secondary">可选择已上传的视频再导入，或先导入独立数据集。CSV 表头为 <code>seconds,retention</code>，留存率为 0–100。</p>
-    <p role="status" class="text-sm text-ink-secondary"></p>
+    <p role="status" class="text-sm text-ink-secondary empty:hidden"></p>
     <div data-imported-report></div>
   `;
   const select = host.querySelector('select');
   const input = host.querySelector('input');
   const status = host.querySelector('[role="status"]');
   const output = host.querySelector('[data-imported-report]');
+  const defaultReport = Object.keys(demos)[0];
   let records = [];
   let chart;
+  let releaseDemo;
 
   function render() {
     chart?.destroy();
     chart = null;
+    releaseDemo?.();
+    releaseDemo = null;
     output.replaceChildren();
-    demo.hidden = selectedReport !== 'demo';
-    if (selectedReport === 'demo') return;
+    if (Object.hasOwn(demos, selectedReport)) {
+      releaseDemo = renderDemo(output, selectedReport);
+      return;
+    }
     const report = records.find(record => record.kind === 'report' && record.target === selectedReport);
     if (!report) {
       output.textContent = '这支视频还没有留存数据。请选择 CSV 文件导入。';
@@ -274,18 +283,21 @@ export function mountPerformanceReports(host, demo, Chart, isCurrent) {
     });
   }
 
-  async function refresh() {
-    records = await savedRecords();
-    if (!isCurrent()) return;
-    const options = new Map([['demo', '示例视频（演示数据）']]);
+  function updateOptions(remembered = selectedReport) {
+    const options = new Map(Object.entries(demos));
     records.filter(record => record.type === 'video').forEach(record => options.set(record.id, record.name));
     records.filter(record => record.kind === 'report').forEach(record => {
       if (!options.has(record.target)) options.set(record.target, record.name);
     });
-    if (!options.has(selectedReport)) selectedReport = 'demo';
+    selectedReport = options.has(remembered) ? remembered : defaultReport;
     select.replaceChildren(...Array.from(options, ([id, name]) => new Option(name, id)));
     select.value = selectedReport;
     render();
+  }
+
+  async function refresh() {
+    records = await savedRecords();
+    if (isCurrent()) updateOptions();
   }
 
   select.addEventListener('change', () => {
@@ -301,12 +313,13 @@ export function mountPerformanceReports(host, demo, Chart, isCurrent) {
     try {
       const points = parseRetention(await file.text());
       const name = records.find(record => record.id === selection)?.name ?? file.name.replace(/\.csv$/i, '');
-      const target = selection === 'demo' ? `csv:${name}` : selection;
+      const target = Object.hasOwn(demos, selection) ? `csv:${name}` : selection;
       await saveRecord({ id: `report:${target}`, kind: 'report', target, name, points });
       if (!isCurrent()) return;
       selectedReport = target;
       await refresh();
       status.textContent = '已保存留存数据。';
+      input.closest('details').open = false;
     } catch (error) {
       if (isCurrent()) status.textContent = error.message || '无法导入数据。';
     } finally {
@@ -314,10 +327,14 @@ export function mountPerformanceReports(host, demo, Chart, isCurrent) {
       input.disabled = false;
     }
   });
+  if (!selectedReport || Object.hasOwn(demos, selectedReport)) updateOptions();
   refresh().catch(() => {
     if (!isCurrent()) return;
-    select.replaceChildren(new Option('示例视频（演示数据）', 'demo'));
+    if (!select.options.length) updateOptions();
     status.textContent = '当前浏览器无法打开本地复盘记录。';
   });
-  return () => chart?.destroy();
+  return () => {
+    chart?.destroy();
+    releaseDemo?.();
+  };
 }

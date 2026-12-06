@@ -10,7 +10,7 @@
           <h2 class="font-serif text-base sm:text-lg text-ink-primary font-normal leading-snug break-words" id="prodProjectTitle">小店短片成片预览</h2>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <span class="hidden sm:inline-block font-mono text-[10px] text-ink-muted">9:16 · 1080×1920</span>
+          <span id="prodResolution" class="hidden sm:inline-block font-mono text-[10px] text-ink-muted">9:16 · 1080×1920</span>
           <span id="prodTimeReadout" class="font-mono text-[11px] text-ink-secondary bg-white/80 px-2.5 py-1 rounded-full border border-ink-primary/10 tabular-nums">00:00.0 / 00:15.0</span>
         </div>
       </div>
@@ -19,7 +19,8 @@
       <div class="production-preview flex-1 min-h-0 my-3 flex items-center justify-center gap-3.5 sm:gap-5">
         <!-- Responsive 9:16 Vertical Preview Monitor -->
         <div class="production-monitor relative h-full max-h-[430px] xl:max-h-[490px] aspect-[9/16] rounded-[22px] overflow-hidden bg-ink-primary shadow-2xl border-[3px] border-white/90 shrink-0">
-          <img id="monitorImg" alt="成片预览" class="w-full h-full object-cover transition-opacity duration-500" />
+          <img id="monitorImg" alt="分镜预览" class="w-full h-full object-cover transition-opacity duration-500" />
+          <video id="archiveFilm" class="absolute inset-0 h-full w-full object-contain" aria-label="播放 18 秒成片" controls playsinline preload="metadata" hidden></video>
           <div class="absolute inset-0 production-monitor-shade pointer-events-none"></div>
 
           <div class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/25 backdrop-blur-md text-[10px] font-mono text-white" id="monitorShotBadge">第 1 镜</div>
@@ -38,7 +39,7 @@
         <!-- Unified Precision Optical Glass Ruler (镜头段 + 精密光学玻璃刻度尺) -->
         <div class="ruler-deck h-full max-h-[430px] xl:max-h-[490px] rounded-[22px] p-1.5 flex items-stretch gap-1 shrink-0" aria-label="竖向精密时间刻度尺">
           <!-- Left Slim Shot-Segment Rail -->
-          <div class="flex flex-col items-center self-stretch w-10">
+          <div id="productionShotRail" class="flex flex-col items-center self-stretch w-10">
             <span class="text-[8px] font-mono tracking-[0.14em] text-ink-muted py-1 uppercase">镜头</span>
             <div id="edlTrack" class="relative flex-1 w-full rounded-[14px] flex flex-col p-0.5 gap-0.5 overflow-hidden"></div>
           </div>
@@ -80,7 +81,7 @@
       </div>
 
       <!-- Compact Playback Controls -->
-      <div class="shrink-0 flex items-center justify-center gap-2.5 flex-wrap pt-1">
+      <div id="productionPlayback" class="shrink-0 flex items-center justify-center gap-2.5 flex-wrap pt-1">
         <button id="btnPlayPause" class="w-10 h-10 rounded-full voice-orb text-white flex items-center justify-center" title="播放 / 暂停">
           <i data-lucide="play" class="w-4 h-4 ml-0.5"></i>
         </button>
@@ -100,11 +101,13 @@
           <h3 class="text-xs sm:text-sm font-medium text-ink-primary">各镜头生产状态</h3>
           <span id="prodCostPill" class="font-mono text-[11px] text-ink-secondary">预计 ¥24</span>
         </div>
+        <div id="cloudProductionAction" class="mb-3" hidden></div>
+        <p id="cloudVideoStatus" role="status" class="text-xs text-ink-secondary empty:hidden"></p>
         <div id="prodShotList" class="flex-1 min-h-0 overflow-y-auto pr-0.5 space-y-2"></div>
       </div>
 
       <!-- Compact 2x2 QC Checklist Card -->
-      <div class="shrink-0 milk-card rounded-[22px] p-4 space-y-2.5">
+      <div id="productionQC" class="shrink-0 milk-card rounded-[22px] p-4 space-y-2.5">
         <div class="flex items-center justify-between">
           <h3 class="text-xs sm:text-sm font-medium text-ink-primary">成片质检 (QC)</h3>
           <span id="qcBadge" class="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-ink-primary/5 text-ink-secondary">待运行</span>
@@ -114,17 +117,22 @@
 
       <!-- Pinned Review & Export Actions -->
       <div class="shrink-0 milk-card rounded-[22px] p-3.5 space-y-2">
-        <button id="btnStartOrApprove" class="w-full py-2.5 rounded-full voice-orb text-white text-xs font-medium tracking-wide">
+        <div id="localProductionAction"><button id="btnStartOrApprove" class="w-full py-2.5 rounded-full voice-orb text-white text-xs font-medium tracking-wide">
           确认并开始生成视频
-        </button>
+        </button></div>
         <div class="grid grid-cols-2 gap-2">
           <button id="btnBackToEdit" class="py-2 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 text-xs text-ink-primary transition-colors">
             退回改脚本
           </button>
           <button id="btnExportPackage" class="py-2 rounded-full bg-white/80 hover:bg-white border border-warm-accent/40 text-xs text-warm-accent font-medium transition-colors flex items-center justify-center gap-1.5">
             <i data-lucide="download" class="w-3.5 h-3.5"></i>
-            <span>导出成片包</span>
+            <span>导出脚本包</span>
           </button>
+        </div>
+        <div id="archiveFilmDownloads" class="flex flex-wrap gap-2" hidden>
+          <a id="archiveFilmDownload" class="floating-pill px-3 py-2 text-xs" download>下载成片 MP4</a>
+          <a id="archiveSubtitlesDownload" class="floating-pill px-3 py-2 text-xs" download>下载字幕</a>
+          <a href="/history" class="floating-pill px-3 py-2 text-xs">历史记录</a>
         </div>
       </div>
     </aside>

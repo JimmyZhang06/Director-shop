@@ -1,5 +1,5 @@
 const stages = new Set(['chat', 'editor', 'production']);
-const tools = new Set(['memory', 'reference', 'library', 'performance', 'sky']);
+const tools = new Set(['memory', 'reference', 'library', 'performance', 'comments', 'sky']);
 const legacyCreation = /^\/create(?:\/([a-f0-9-]{36}))?$/i;
 const projectId = /^[a-f0-9-]{36}$/i;
 const adminPaths = {
@@ -39,6 +39,7 @@ export function parseRoute(url) {
     archive: path === shiguangArchivePath,
     stage: stages.has(stage) ? stage : 'chat',
     project: path === '/workbench' ? params.get('project') : null,
+    draft: path === '/workbench' && stage === 'editor' && projectId.test(params.get('draft') ?? '') ? params.get('draft') : null,
     cloud: path === '/workbench' && params.get('mode') === 'cloud',
     brief: params.get('panel') === 'brief',
     board: params.get('board'),
@@ -51,10 +52,11 @@ export function currentRoute() {
   return parseRoute(new URL(location.href));
 }
 
-export function workbenchUrl({project, stage, cloud = false, brief = false, tool, board, shot} = {}) {
+export function workbenchUrl({project, stage, cloud = false, brief = false, tool, board, shot, draft} = {}) {
   const params = new URLSearchParams();
   if (project) params.set('project', project);
   if (stage && stage !== 'chat') params.set('stage', stage);
+  if (project && stage === 'editor' && draft) params.set('draft', draft);
   if (cloud) params.set('mode', 'cloud');
   if (brief) params.set('panel', 'brief');
   if (project && board && shot) {
@@ -86,7 +88,8 @@ export function loginReturn(next) {
     if (route.project !== null && !projectId.test(route.project)) return null;
     return workbenchUrl(route);
   }
-  if (['/', '/example', '/history', '/admin/email', shiguangArchivePath].includes(route.path)) {
+  if (route.archive) return route.path + (route.stage === 'chat' ? '' : '?stage=' + route.stage);
+  if (['/', '/example', '/history', '/admin/email'].includes(route.path)) {
     return route.path + (route.tool ? '#/tools/' + route.tool : '');
   }
   return null;
@@ -105,12 +108,13 @@ export function updateRoute(href, {replace = false, notify = true} = {}) {
 
 export function goToStage(stage, project) {
   const route = currentRoute();
-  if (project && route.project !== project) {
+  if (!route.archive && project && route.project !== project) {
     updateRoute(workbenchUrl({project, stage}));
     return;
   }
   if (stage === 'chat') route.params.delete('stage');
   else route.params.set('stage', stage);
+  if (stage !== 'editor') route.params.delete('draft');
   updateRoute(route.path + (route.params.size ? '?' + route.params : ''));
 }
 

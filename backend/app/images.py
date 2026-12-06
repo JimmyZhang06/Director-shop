@@ -5,9 +5,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from .image_provider import REFERENCE_MODEL, TEXT_MODEL
+from .media_models import matches
 from .models import Asset, ImageJob
-from .project_store import CREATORS, EDITORS, latest_version, project_access, require_revision
+from .project_store import CREATORS, EDITORS, latest_version, project_access, require_revision, storyboard_needs_confirmation
 from .projects import Revision
 from .providers import route_models
 from .quotas import reserve_capability
@@ -54,19 +54,19 @@ def queue_image(project_id: UUID, data: ImageInput, user: CurrentUser, db: Db):
         return image_view(existing)
     require_revision(project, data.expected_revision)
     version = latest_version(db, project)
-    if version is None:
-        raise HTTPException(409, "请先确认分镜")
+    if version is None or storyboard_needs_confirmation(db, project.id):
+        raise HTTPException(409, "请先确认当前剧本的分镜")
     shot = next((item for item in version.shots if item["id"] == data.shot_id), None)
     if not shot:
         raise HTTPException(422, "已保存分镜中没有该镜头")
     asset = db.get(Asset, data.source_asset_id) if data.source_asset_id else None
     if data.source_asset_id and (not asset or asset.workspace_id != project.workspace_id or asset.kind != "product_image"):
         raise HTTPException(404, "商品参考图不存在")
-    expected_model = REFERENCE_MODEL if asset else TEXT_MODEL
+    mode = "reference_image" if asset else "image"
     candidate = next(((model, provider) for model, provider in route_models(db, CAPABILITY)
-                      if provider.kind == "fal_video" and model.model_id == expected_model), None)
+                      if matches(mode, model, provider)), None)
     if not candidate:
-        raise HTTPException(503, "没有适用于当前输入的 fal 图片模型")
+        raise HTTPException(503, "没有适用于当前输入的图片模型")
     model, provider = candidate
     reserve_capability(db, project.workspace_id, user.id, role, CAPABILITY)
     prompt = shot.get("image_prompt") or shot["prompt"] or " ".join((shot["role"], shot["shotSize"], shot["lighting"]))
@@ -88,7 +88,8 @@ def review_image(project_id: UUID, job_id: UUID, data: ReviewInput, user: Curren
     if not job or job.project_id != project.id:
         raise HTTPException(404, "关键帧任务不存在")
     version = latest_version(db, project)
-    if version is None or job.status != "completed" or not job.asset_id or job.version != version.number:
+    if (version is None or storyboard_needs_confirmation(db, project.id) or job.status != "completed"
+            or not job.asset_id or job.version != version.number):
         raise HTTPException(409, "仅可审核当前分镜版本中已生成的关键帧")
     job.review = data.review
     result = image_view(job)

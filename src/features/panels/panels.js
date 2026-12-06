@@ -10,6 +10,7 @@ const toolPages = {
   reference: ['参考片拆解', () => import('./reference.js')],
   library: ['素材与配方', () => import('./library.js')],
   performance: ['表现复盘', () => import('./performance.js')],
+  comments: ['评论复盘演示', () => import('./comments.js')],
   sky: ['天光氛围', () => import('./sky.js')],
 };
 

@@ -16,10 +16,13 @@ from .agent.context import build_context
 from .agent.conversation import ASKS_ADVICE, STOP_WRITING, decide, requested_shot, script_conversation
 from .agent.orchestrator import CHAT, reserve_usage
 from .models import ConversationTurn, CreationRecord, CreationSession, Project, now
-from .project_store import CREATORS, EDITORS, append_version, latest_version, project_access, project_info, project_progress, require_revision
+from .project_store import (
+    CREATORS, EDITORS, append_version, latest_version, project_access, project_info, project_progress,
+    require_revision, storyboard_needs_confirmation,
+)
 from .providers import ADAPTERS, ProviderError, native_speech_models, route_models
 from .security import CurrentUser, Db, limit
-from .storyboards import Prompt, ShotId, StoryboardInput
+from .storyboards import Prompt, Shot, ShotId, StoryboardInput
 from .telemetry import observe
 from .workspaces import membership
 
@@ -179,6 +182,16 @@ class Revise(StrictModel):
 
 class Confirm(StrictModel):
     expected_revision: Revision
+    request_key: UUID | None = None
+    shots: list[Shot] | None = Field(default=None, min_length=1, max_length=16)
+
+    @model_validator(mode="after")
+    def versioned_edit(self):
+        if (self.shots is None) != (self.request_key is None):
+            raise ValueError("请提供分镜修改与请求标识")
+        if self.shots is not None:
+            StoryboardInput(shots=self.shots)
+        return self
 
 
 def generation_expired(record):
@@ -215,6 +228,7 @@ def creation_view(db, project, role, director=False):
     missing = [db.get(CreationRecord, (project.id, record_id)) for record_id in required
                if record_id and all(item.id != record_id for item in records)]
     view = {**project_info(project), "role": role, "idea": session.idea if session else "",
+            "storyboard_needs_confirmation": storyboard_needs_confirmation(db, project.id, session),
             "brief": session.brief if session else {},
             "records": [record_view(item) for item in reversed(records) if director or item.kind != "conversation"] +
             [dict(record_view(item), pinned=True) for item in missing if item],
@@ -442,6 +456,8 @@ def generation_context(db, project, session, data, user_id=None):
         previous_state.pop("offer", None)
     context["script_conversation"] = previous_state
     context["has_script"] = bool(artifacts["script"] and artifacts["script"].result.get("segments"))
+    context["storyboard_needs_confirmation"] = storyboard_needs_confirmation(db, project.id, session)
+    context["confirmed_storyboard_id"] = str(session.confirmed_storyboard_id) if session.confirmed_storyboard_id else None
     return context, artifacts, version, source.id if source else None
 
 
@@ -532,10 +548,14 @@ def model_result(model, provider, data, context, artifacts, version, source_id):
                 else:
                     result["message"] = result["spoken"] = "这里还没有这份成果。你想让我先起一份草稿吗？"
             if decision.action == "production":
-                if version:
+                if targets.get("storyboard") and targets["storyboard"] != context.get("confirmed_storyboard_id"):
+                    result["artifact_id"] = targets["storyboard"]
+                    result["message"] = result["spoken"] = "分镜草稿已经好了。先逐镜核对并确认，再制作视频。"
+                elif version and not context.get("storyboard_needs_confirmation"):
                     result["stage"] = "production"
+                    result["message"] = result["spoken"] = "分镜已经确认了。到看成片选一镜，我们可以先做个片段看看。"
                 else:
-                    result["message"] = result["spoken"] = "先确认一版分镜，制作时才能选镜头。"
+                    result["message"] = result["spoken"] = "先确认剧本并生成分镜，再逐镜检查拍法。"
             return "conversation", result, None
         kind = decision.kind or kind
     try:
@@ -753,6 +773,30 @@ def confirm(project_id: UUID, artifact_id: UUID, data: Confirm, user: CurrentUse
     artifact = get_record(db, project_id, artifact_id)
     if not session or not artifact or artifact.status != "ready":
         raise HTTPException(404, "没有可以确认的成果")
+    if data.shots is not None:
+        shots = StoryboardInput(shots=data.shots).model_dump(exclude_none=True)["shots"]
+        arguments = {"confirm_edited_artifact": str(artifact_id), "shots": shots}
+        existing = get_record(db, project_id, data.request_key)
+        if existing:
+            if existing.created_by != user.id or existing.request != arguments:
+                raise HTTPException(409, "此请求标识已用于另一个分镜修改")
+            return creation_view(db, project, role, director)
+        if artifact.kind != "storyboard" or not session.confirmed_script_id or artifact.source_script_id != session.confirmed_script_id:
+            raise HTTPException(409, "请打开当前剧本的分镜草稿")
+        require_revision(project, data.expected_revision)
+        latest = latest_artifact(db, project_id, "storyboard", session.confirmed_script_id)
+        if not latest or latest.id != artifact_id or session.confirmed_storyboard_id == artifact_id:
+            raise HTTPException(409, "分镜已有新版。请打开当前分镜草稿。")
+        project.revision += 1
+        session.confirmed_storyboard_id = data.request_key
+        db.add(CreationRecord(project_id=project_id, id=data.request_key, created_by=user.id, kind="storyboard",
+                              status="ready", expected_revision=data.expected_revision, source_script_id=artifact.source_script_id,
+                              request=arguments, result={"shots": shots, "version": project.revision, "message": "已确认编辑后的分镜。"}))
+        append_version(db, project, shots, "确认编辑后的分镜")
+        db.commit()
+        return creation_view(db, project, role, director)
+    if artifact.kind == "storyboard" and artifact.source_script_id != session.confirmed_script_id:
+        raise HTTPException(409, "请先确认该分镜对应的剧本")
     if artifact_id in (session.confirmed_script_id, session.confirmed_storyboard_id):
         return creation_view(db, project, role, director)
     require_revision(project, data.expected_revision)

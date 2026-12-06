@@ -56,8 +56,9 @@ export function updateMonitor() {
   const img = document.getElementById('monitorImg');
   if (img.getAttribute('src') !== cur.image) img.setAttribute('src', cur.image);
   img.className = `w-full h-full object-cover transition-opacity duration-500 ${productionState.playing ? cur.kbClass : ''}`;
-  document.getElementById('monitorShotBadge').textContent = `${cur.code} · ${cur.cameraMotion}`;
-  document.getElementById('monitorSubtitle').textContent = cur.script;
+  const archive = state.creationFlow?.archive;
+  document.getElementById('monitorShotBadge').textContent = `${cur.code} · ${archive ? cur.role : cur.cameraMotion}`;
+  document.getElementById('monitorSubtitle').textContent = archive ? '' : cur.script;
   document.getElementById('prodTimeReadout').textContent = `${formatTime(t)} / ${formatTime(totalDur)}`;
 
   // Sync vertical EDL playhead & active shot highlight
@@ -90,6 +91,12 @@ export function updateMonitor() {
   }
 }
 
+export function seekProduction(time) {
+  productionState.currentTime = time;
+  if (state.creationFlow?.archive) document.getElementById('archiveFilm').currentTime = time;
+  updateMonitor();
+}
+
 export function initGearScrubber(stopPlayback) {
   const housing = document.getElementById('gearScrubber');
   const drum = document.getElementById('gearDrum');
@@ -104,7 +111,6 @@ export function initGearScrubber(stopPlayback) {
   function applyScrubTime(nextRaw) {
     const totalDur = Math.max(1, getTotalDuration());
     const clamped = Math.max(0, Math.min(totalDur, nextRaw));
-    productionState.currentTime = clamped;
     const notch = Math.floor(clamped * 5);
     const major = Math.floor(clamped);
     if (notch !== lastNotch) {
@@ -112,7 +118,7 @@ export function initGearScrubber(stopPlayback) {
       lastNotch = notch;
       lastMajor = major;
     }
-    updateMonitor();
+    seekProduction(clamped);
   }
 
   drum.addEventListener('pointerdown', e => {

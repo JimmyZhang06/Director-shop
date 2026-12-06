@@ -1,6 +1,6 @@
 import { editorState } from './state.js';
 import { state } from '../../app/state.js';
-import { goToStage } from '../../app/router.js';
+import { goToStage, updateRoute, workbenchUrl } from '../../app/router.js';
 import './editor.css';
 import { ASSETS } from '../../data/assets.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
@@ -8,14 +8,29 @@ import { getTotalDuration, formatTime, getShotRanges, pushVersion, renumberShots
 import { applyDirectorInstruction } from './director.js';
 import { openConfirmModal } from '../production/production.js';
 import { renderIcons } from '../../shared/icons.js';
-import { refreshCloudStoryboardTools } from '../projects/cloud.js';
+import { confirmEditorStoryboard, currentStoryboardDraft, hasSavedStoryboard, refreshCloudStoryboardTools } from '../projects/cloud.js';
+import { openCloudVideos } from '../production/cloud-video.js';
 import { initEditorPanes } from './pane-navigation.js';
 import { copilotMessages } from '../creation/history.js';
-import { creators, sendCreationMessage } from '../creation/operations.js';
+import { creators, sendCreationMessage, writers } from '../creation/operations.js';
 import { sceneTitle } from '../creation/views.js';
 
 export function renderEditor(flash = false) {
   refreshCloudStoryboardTools();
+  const archive = Boolean(state.creationFlow?.archive);
+  const cloud = state.cloudProject;
+  const draft = Boolean(cloud?.draftArtifact);
+  const newestDraft = cloud && currentStoryboardDraft(state.creationFlow?.project);
+  const hasNewDraft = newestDraft && newestDraft.id !== cloud.draftArtifact;
+  const readOnly = Boolean(cloud && !writers.has(cloud.role));
+  document.getElementById('btnAddShot').hidden = archive || readOnly;
+  document.getElementById('btnAddShot').disabled = Boolean(cloud?.busy);
+  const proceed = document.getElementById('btnEditorProceed');
+  const actionHost = document.getElementById(cloud ? 'cloudStoryboardTools' : 'editorActions');
+  if (proceed.parentElement !== actionHost) actionHost.append(proceed);
+  proceed.classList.toggle('ml-auto', Boolean(cloud));
+  proceed.textContent = hasNewDraft ? '打开新版分镜' : draft ? '确认分镜' : archive || cloud ? '看成片' : '确认脚本';
+  proceed.disabled = Boolean(cloud?.busy || (draft && (readOnly || state.creationFlow?.busy)));
   const activeIdx = Math.max(0, editorState.shots.findIndex(shot => shot.id === editorState.activeShotId));
   const shot = editorState.shots[activeIdx];
   if (!shot) return;
@@ -23,6 +38,7 @@ export function renderEditor(flash = false) {
   document.getElementById('editorTotalDur').textContent = `${editorState.shots.length} 镜 · 共 ${getTotalDuration()}s`;
 
   const verSel = document.getElementById('versionSelect');
+  verSel.disabled = Boolean(cloud?.busy);
   verSel.innerHTML = editorState.versions.map(v => `
     <option value="${v.version}" ${v.version === editorState.storyboardVersion ? 'selected' : ''}>${escapeHtml(v.label)}</option>
   `).join('');
@@ -61,12 +77,14 @@ export function renderEditor(flash = false) {
     }
   }
 
-  document.getElementById('editorPreview').innerHTML = `
+  const preview = document.getElementById('editorPreview');
+  preview.querySelector('video')?.pause();
+  preview.innerHTML = `
     <div class="flex min-w-0 items-center justify-between gap-1 pb-2 lg:hidden">
       <button type="button" data-editor-pane="0" class="editor-quiet-button shrink-0 lg:hidden">对话</button>
       <select data-editor-shot-select aria-label="当前分镜，选择其他镜头" class="min-w-0 max-w-full truncate bg-transparent text-center text-sm text-ink-primary lg:hidden">
         ${editorState.shots.map((item, index) => `
-          <option value="${escapeHtml(item.id)}" ${item.id === shot.id ? 'selected' : ''}>第 ${index + 1} 镜 / ${editorState.shots.length}</option>
+          <option value="${escapeHtml(item.id)}" ${item.id === shot.id ? 'selected' : ''}>第 ${index + 1} 镜${archive ? ` · ${escapeHtml(item.role)}` : ` / ${editorState.shots.length}`}</option>
         `).join('')}
       </select>
       <button type="button" data-editor-pane="2" class="editor-quiet-button shrink-0 lg:hidden">参数</button>
@@ -76,14 +94,27 @@ export function renderEditor(flash = false) {
       <span>${shot.duration} 秒</span>
     </div>
     <div class="editor-preview-frame relative overflow-hidden rounded-[20px] shadow-lg">
-      <img src="${shot.image}" alt="${escapeHtml(shot.code)}" draggable="false" class="w-full h-full object-cover" />
-      <button id="btnSwapImg" type="button" class="floating-pill absolute bottom-3 right-3 px-3 py-2 text-xs">切换候选画面</button>
+      <img src="${escapeHtml(shot.image)}" alt="${escapeHtml(shot.code)}${archive ? '分镜参考图' : ''}" draggable="false" class="w-full h-full object-cover" />
+      ${archive ? `<video hidden controls playsinline preload="none" class="h-full w-full object-contain" aria-label="播放${escapeHtml(shot.code)}：${escapeHtml(shot.role)}" poster="${escapeHtml(shot.poster)}" src="${escapeHtml(shot.video)}"></video>` :
+        '<button id="btnSwapImg" type="button" class="floating-pill absolute bottom-3 right-3 px-3 py-2 text-xs">切换候选画面</button>'}
     </div>
-    <p class="mt-2 text-sm text-ink-secondary line-clamp-2" id="editorPreviewScript">${escapeHtml(shot.script || '无口播')}</p>
+    <p class="mt-2 text-sm text-ink-secondary line-clamp-2" id="editorPreviewScript">${escapeHtml(archive && shot.subtitle ? '字幕 · ' + shot.subtitle : shot.script || '无口播')}</p>
+    ${archive ? `<div class="mt-2 flex flex-wrap gap-2">
+      <button type="button" id="archiveShotToggle" class="floating-pill px-3 py-2 text-xs">播放单镜</button>
+      <a href="${escapeHtml(shot.video)}" download class="floating-pill px-3 py-2 text-xs">下载此镜 MP4</a>
+    </div>` : cloud && !draft ? `<div class="mt-2">
+      <button type="button" id="btnShotKeyframe" class="floating-pill px-3 py-2 text-xs">镜头关键帧</button>
+    </div>` : ''}
   `;
 
   const body = document.getElementById('manualEditorBody');
   document.getElementById('editorDesktopHeading').replaceChildren();
+  if (archive) {
+    renderArchivedShot(body, shot);
+    renderCopilot();
+    renderIcons();
+    return;
+  }
   body.innerHTML = `
     <div class="space-y-5 ${flash ? 'update-flash rounded-[20px] p-1' : ''}">
       <div id="editorShotHeading" class="flex flex-wrap items-center justify-between gap-2 border-b border-ink-primary/8 pb-4">
@@ -166,6 +197,14 @@ export function renderEditor(flash = false) {
 
   placeShotHeading();
 
+  if (readOnly || cloud?.busy) {
+    for (const control of body.querySelectorAll('input, textarea, select, button')) control.disabled = true;
+    document.getElementById('btnSwapImg').disabled = true;
+  }
+  document.getElementById('btnShotKeyframe')?.addEventListener('click', () => {
+    openCloudVideos({kind: 'images', shotId: shot.id});
+  });
+
   document.getElementById('fieldScript').addEventListener('input', e => {
     shot.script = e.target.value;
     document.getElementById('charCount').textContent = `${shot.script.length} 字`;
@@ -223,15 +262,58 @@ export function renderEditor(flash = false) {
   renderIcons();
 }
 
+function renderArchivedShot(body, shot) {
+  body.innerHTML = `
+    <div class="space-y-4">
+      <div id="editorShotHeading" class="border-b border-ink-primary/8 pb-3">
+        <div class="text-[11px] text-warm-accent">${escapeHtml(shot.code)} · ${escapeHtml(shot.role)}</div>
+        <h2 class="font-serif text-xl text-ink-primary mt-0.5">已保存的镜头参数</h2>
+      </div>
+      <dl class="space-y-2 text-sm text-ink-secondary">
+        <div><dt class="inline font-medium text-ink-primary">画面远近</dt><dd class="inline ml-2">${escapeHtml(shot.shotSize)}</dd></div>
+        <div><dt class="inline font-medium text-ink-primary">镜头动作</dt><dd class="inline ml-2">${escapeHtml(shot.cameraMotion)}</dd></div>
+        <div><dt class="inline font-medium text-ink-primary">光线</dt><dd class="inline ml-2">${escapeHtml(shot.lighting)}</dd></div>
+      </dl>
+      ${[['关键帧提示词', shot.image_prompt], ['视频提示词', shot.video_prompt]].map(([label, prompt]) => `
+        <details class="bg-white/60 rounded-2xl border border-ink-primary/8 px-3 py-2.5">
+          <summary class="cursor-pointer text-sm">展开${label}</summary>
+          <p class="mt-2 whitespace-pre-wrap break-words text-sm text-ink-secondary">${escapeHtml(prompt)}</p>
+          <button type="button" class="editor-quiet-button" data-archive-copy>复制${label}</button>
+        </details>`).join('')}
+    </div>`;
+  placeShotHeading();
+  body.querySelectorAll('[data-archive-copy]').forEach(control => control.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(control.previousElementSibling.textContent);
+      showToast('提示词已复制');
+    } catch { showToast('无法自动复制，可以选中文字后复制。'); }
+  }));
+  const preview = document.getElementById('editorPreview');
+  const image = preview.querySelector('.editor-preview-frame img');
+  const clip = preview.querySelector('video');
+  const toggle = document.getElementById('archiveShotToggle');
+  toggle.addEventListener('click', () => {
+    const playingClip = clip.hidden;
+    clip.hidden = !playingClip;
+    image.hidden = playingClip;
+    toggle.textContent = playingClip ? '查看参考图' : '播放单镜';
+    if (playingClip) clip.play().catch(error => {
+      if (clip.isConnected && !clip.hidden && error.name !== 'AbortError') showToast('片段加载失败，请重试。');
+    });
+    else clip.pause();
+  });
+}
+
 function renderCopilot() {
   const el = document.getElementById('copilotStream');
   const flow = state.creationFlow;
-  const unified = flow?.project?.director_chat;
+  const unified = flow?.project?.director_chat || flow?.archive;
+  document.querySelector('.editor-chat-composer').hidden = Boolean(flow?.archive);
   const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop <= 4;
   const messages = unified ? copilotMessages(flow) : editorState.copilotMessages;
   if (unified && !messages.length) messages.push({role: 'director', text: '我在。你想先看看这一镜的画面，还是听听口播？'});
-  const disabled = Boolean(unified && (!creators.has(flow.project.role) || flow.busy || flow.generation?.checkUntil ||
-    flow.project.records.some(item => item.status === 'generating')));
+  const disabled = Boolean(state.cloudProject?.busy || (unified && (!creators.has(flow.project.role) || flow.busy || flow.generation?.checkUntil ||
+    flow.project.records.some(item => item.status === 'generating'))));
   for (const button of document.querySelectorAll('#btnSendCopilot, .copilot-chip')) button.disabled = disabled;
   const target = document.getElementById('copilotTarget');
   target.hidden = !unified;
@@ -244,7 +326,7 @@ function renderCopilot() {
     <article class="director-reply text-sm text-ink-primary leading-relaxed">
       <p class="director-byline">小店导演</p>
       <p class="whitespace-pre-line break-words">${escapeHtml(message.text)}</p>
-      ${message.artifact ? `<button type="button" class="editor-quiet-button" data-copilot-artifact="${escapeHtml(message.artifact)}">查看成果</button>` : ''}
+      ${message.artifact && !flow?.archive ? `<button type="button" class="editor-quiet-button" data-copilot-artifact="${escapeHtml(message.artifact)}">查看成果</button>` : ''}
     </article>
   `).join('');
   if (el.copilotHtml !== html) {
@@ -317,7 +399,7 @@ function initEditorNavigation() {
   preview.addEventListener('touchstart', event => {
     gesture = null;
     if (!mobile.matches || event.touches.length !== 1 || !event.target.closest('.editor-preview-frame') ||
-        event.target.closest('button')) return;
+        event.target.closest('button, video')) return;
     const touch = event.touches[0];
     gesture = { id: touch.identifier, x: touch.clientX, y: touch.clientY, axis: null };
   }, { passive: true });
@@ -385,7 +467,7 @@ export function initEditor(renderAll) {
   async function sendCopilot(override = null) {
     const input = document.getElementById('copilotInput');
     const text = (override !== null ? override : input.value).trim();
-    if (!text) return;
+    if (!text || state.creationFlow?.archive) return;
     const flow = state.creationFlow;
     if (flow?.project?.director_chat) {
       if (document.getElementById('btnSendCopilot').disabled) return;
@@ -433,5 +515,17 @@ export function initEditor(renderAll) {
   document.querySelectorAll('.copilot-chip').forEach(btn => {
     btn.addEventListener('click', () => sendCopilot(btn.dataset.copilotCmd));
   });
-  document.getElementById('btnEditorProceed').addEventListener('click', openConfirmModal);
+  document.getElementById('btnEditorProceed').addEventListener('click', () => {
+    const cloud = state.cloudProject;
+    const newestDraft = cloud && currentStoryboardDraft(state.creationFlow?.project);
+    if (state.creationFlow?.archive) goToStage('production');
+    else if (newestDraft && newestDraft.id !== cloud.draftArtifact) {
+      updateRoute(workbenchUrl({project: cloud.id, stage: 'editor', draft: newestDraft.id}));
+    } else if (cloud?.draftArtifact) void confirmEditorStoryboard(renderAll);
+    else if (cloud) {
+      if (hasSavedStoryboard()) goToStage('production');
+      else showToast('请先保存分镜，再看成片。');
+    }
+    else openConfirmModal();
+  });
 }

@@ -8,14 +8,15 @@ export function exportPackage() {
   const payload = {
     shop_name: state.shopName,
     project_title: state.projectTitle,
-    brief: state.brief,
+    brief: state.creationFlow?.project?.brief ?? state.brief,
     storyboard_version: editorState.storyboardVersion,
     review_status: productionState.status,
     total_duration_seconds: getTotalDuration(),
     shots: editorState.shots.map(s => ({
       code: s.code, role: s.role, duration: s.duration,
       shot_size: s.shotSize, camera_motion: s.cameraMotion,
-      transition: s.transition, lighting: s.lighting, script: s.script, prompt: s.prompt
+      transition: s.transition, lighting: s.lighting, script: s.script, prompt: s.prompt,
+      image_prompt: s.image_prompt, video_prompt: s.video_prompt,
     }))
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -27,5 +28,5 @@ export function exportPackage() {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-  showToast('已导出成片与完整脚本包');
+  showToast('已导出 JSON 脚本包');
 }

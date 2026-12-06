@@ -146,7 +146,7 @@ export function readScript(record, options) {
 }
 
 export function readBoard(record, options) {
-  const {title, approved, canConfirm, confirm, production, detail, viewedShot, onView, share, renderShotMedia} = options;
+  const {title, approved, canConfirm, confirm, editor, detail, viewedShot, onView, share} = options;
   const {shots} = record.result;
   const body = node('section', '', 'reading-page reading-board');
   const header = node('header', '', 'reading-heading');
@@ -182,7 +182,6 @@ export function readBoard(record, options) {
       else content.append(node('p', ambient ? `现场声 · ${ambient[1].replace(/的?(?:现场声|环境声)$/, '')}` : '无口播', 'reading-meta'));
       const camera = [shot.shotSize, shot.cameraMotion].filter(Boolean).join(' · ');
       if (camera) content.append(node('p', camera, 'reading-meta'));
-      if (renderShotMedia) content.append(renderShotMedia(shot, index));
       if (options.askDirector || options.editPrompts || share) {
         const tools = disclosure('镜头工具');
         if (options.askDirector) tools.append(quietly(button('请导演改这一镜', () => options.askDirector(shot.id))));
@@ -193,11 +192,7 @@ export function readBoard(record, options) {
     };
     if (panel.open) fill();
     panel.addEventListener('toggle', () => {
-      if (!panel.isConnected) return;
-      if (!panel.open) {
-        content.querySelector('video')?.pause();
-        return;
-      }
+      if (!panel.isConnected || !panel.open) return;
       entries.forEach(other => { if (other.panel !== panel) other.panel.open = false; });
       onView(shot.id);
       fill();
@@ -218,7 +213,7 @@ export function readBoard(record, options) {
   menu.append(directory);
   if (detail) menu.append(quietly(button('逐镜预览与提示词', detail)));
   const action = canConfirm && !approved ? button('确认分镜', confirm) :
-    production ? node('a', '去制作', 'reading-primary') : null;
-  if (production && action?.tagName === 'A') action.href = production;
+    editor ? node('a', '进入改分镜', 'reading-primary') : null;
+  if (editor && action?.tagName === 'A') action.href = editor;
   return {body, menu, action};
 }

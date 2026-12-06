@@ -5,16 +5,20 @@ import { escapeHtml, showToast } from '../../shared/dom.js';
 import { goToStage } from '../../app/router.js';
 import { pushVersion } from '../storyboard/model.js';
 import { applyRecipe, mountShotMedia } from './shot-media.js';
+import { mountSampleProducts } from '../catalog/sample-products.js';
 
 export function mount(body) {
   const content = document.createElement('div');
   content.className = 'space-y-5';
   body.append(content);
+  const samples = document.createElement('section');
+  samples.className = 'space-y-3';
+  mountSampleProducts(samples);
 
   function render() {
     const items = [
-      { type: 'shop', tag: '实拍/参考', title: '清晨窗边手冲咖啡', meta: 'Rights: Approved', img: ASSETS.cafe },
-      { type: 'shop', tag: '实拍/参考', title: '纱帘白洋桔梗花束', meta: 'Rights: Approved', img: ASSETS.florist },
+      { type: 'shop', tag: '画面参考', title: '清晨窗边手冲咖啡', meta: '示例素材', img: ASSETS.cafe },
+      { type: 'shop', tag: '画面参考', title: '纱帘白洋桔梗花束', meta: '示例素材', img: ASSETS.florist },
       { type: 'generated', tag: '生成镜头', title: '晨光微距露珠', meta: '3:4 · 已选用', img: ASSETS.droplet },
       { type: 'generated', tag: '生成镜头', title: '琥珀瓶身静物', meta: '3:4 · 已选用', img: ASSETS.bottle },
       { type: 'recipe', tag: 'DIRECTOR RECIPE', title: 'Morning Light Film v1.2', meta: 'Approved · 4 镜 · 15s', isRecipe: true }
@@ -23,7 +27,7 @@ export function mount(body) {
 
     content.innerHTML = `
       <div class="flex items-center gap-1.5 flex-wrap">
-        ${[['all', '全部'], ['shop', '店面素材'], ['generated', '生成镜头'], ['recipe', '导演配方']].map(([k, lbl]) => `
+        ${[['all', '全部'], ['product', '商品素材'], ['shop', '店面素材'], ['generated', '生成镜头'], ['recipe', '导演配方']].map(([k, lbl]) => `
           <button data-lib-f="${k}" class="px-3 py-1 rounded-full text-xs border transition-colors ${state.libraryFilter === k ? 'bg-ink-primary text-white border-ink-primary' : 'bg-white/75 border-ink-primary/10 text-ink-secondary hover:text-ink-primary'}">${lbl}</button>
         `).join('')}
       </div>
@@ -52,6 +56,7 @@ export function mount(body) {
         `).join('')}
       </div>
     `;
+    if (state.libraryFilter === 'all' || state.libraryFilter === 'product') content.children[0].after(samples);
     content.querySelectorAll('[data-lib-f]').forEach(b => {
       b.addEventListener('click', () => { state.libraryFilter = b.dataset.libF; render(); });
     });
@@ -70,5 +75,7 @@ export function mount(body) {
   }
 
   render();
-  return mountShotMedia(body, 'library');
+  const uploads = document.createElement('div');
+  body.append(uploads);
+  return mountShotMedia(uploads, 'library');
 }

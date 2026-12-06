@@ -1,6 +1,7 @@
 import { state } from '../../app/state.js';
 import { api } from '../../services/api-client.js';
 import { auth } from '../../services/auth-api.js';
+import { mountSampleProducts } from './sample-products.js';
 
 const profileFields = {
   shop_name: '店铺名称', category: '店铺分类', introduction: '店铺介绍',
@@ -59,6 +60,7 @@ function formValues(form) {
 
 export function mountCatalog(root) {
   root.innerHTML = `
+    <section data-catalog-samples class="mb-4 space-y-3"></section>
     <label class="account-field" data-catalog-space hidden>工作空间
       <select data-workspace class="tool-input mt-1 bg-white/80"></select>
     </label>
@@ -89,6 +91,14 @@ export function mountCatalog(root) {
   const upload = find('[data-upload] input');
   const status = find('[role=status]');
   const editors = root.querySelectorAll('[data-editor]');
+  const samples = mountSampleProducts(find('[data-catalog-samples]'), example => {
+    if (busy || !canEdit()) return;
+    find('[data-product]').closest('details').open = true;
+    products.value = '';
+    updateProduct(example);
+    status.textContent = '示例资料已填入草稿。保存前请核对价格、规格和商品图。';
+    product.elements.name.focus();
+  });
   let workspaces = [];
   let records = [];
   let busy = false;
@@ -105,9 +115,9 @@ export function mountCatalog(root) {
     form.append(button);
   }
 
-  function updateProduct() {
+  function updateProduct(example) {
     const item = records.find(entry => entry.id === products.value);
-    fields(product, productFields, item);
+    fields(product, productFields, example ?? item);
     const label = document.createElement('label');
     label.className = 'account-field';
     label.textContent = '商品状态';
@@ -127,6 +137,7 @@ export function mountCatalog(root) {
   async function load(selected = '') {
     if (!workspace.value) return;
     editors.forEach(editor => { editor.hidden = true; });
+    samples(false);
     const [details, items, assets] = await Promise.all([
       api(path() + '/shop-profile'), api(path() + '/products'), api(path() + '/assets?kind=product_image'),
     ]);
@@ -142,6 +153,7 @@ export function mountCatalog(root) {
     find('[data-upload]').hidden = !canEdit();
     updateProduct();
     editors.forEach(editor => { editor.hidden = false; });
+    samples(canEdit());
   }
 
   async function run(action) {
@@ -163,7 +175,7 @@ export function mountCatalog(root) {
   }
 
   workspace.addEventListener('change', () => run(() => load()));
-  products.addEventListener('change', updateProduct);
+  products.addEventListener('change', () => updateProduct());
   profile.addEventListener('submit', event => {
     event.preventDefault();
     run(async () => {

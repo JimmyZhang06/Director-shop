@@ -63,6 +63,13 @@
   background: linear-gradient(155deg, rgba(249, 252, 255, 0.82), rgba(255, 248, 238, 0.64));
 }
 
+.production-media-dialog [hidden] { display: none !important; }
+
+@media (max-width: 1023px) {
+  #stage-production[data-cloud] aside { order: -1; }
+  #stage-production[data-cloud] #prodShotList { max-height: 17rem; }
+}
+
 .production-monitor-shade {
   background: linear-gradient(to bottom, rgba(7, 12, 18, 0.23), transparent 25%, transparent 48%, rgba(7, 12, 18, 0.84));
 }

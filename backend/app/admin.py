@@ -7,7 +7,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
-from . import image_provider, mail, outlook_mail, providers, video_provider
+from . import mail, outlook_mail, providers
+from .media_models import DASHSCOPE_KIND, DASHSCOPE_ORIGIN, FAL_QUEUE, model_options
 from .models import AIAccessPolicy, AIModel, AIInvocation, AIRoute, AuditLog, EmailSettings, OutlookMailSettings, Provider, User, VideoJob
 from .security import COOKIE, CurrentUser, Db, limit
 from .videos import today
@@ -16,15 +17,14 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 Capability = Literal["llm.chat", "speech.stt", "speech.tts", "image.generate", "video.generate", "vision.analyze"]
 Role = Literal["workspace_owner", "workspace_admin", "creator", "editor", "viewer"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
-Kind = Literal["mock", "openai_compatible", "fal_video"]
-FAL_MODELS = {
-    "video.generate": {video_provider.MODEL, video_provider.IMAGE_MODEL},
-    "image.generate": image_provider.IMAGE_MODELS,
-}
+Kind = Literal["mock", "openai_compatible", "fal_video", "dashscope_media"]
+FAL_MODELS = model_options("fal_video")
+DASHSCOPE_MODELS = model_options(DASHSCOPE_KIND)
 ADAPTER_CAPABILITIES = {
     "mock": {"llm.chat", "speech.stt", "vision.analyze"},
     "openai_compatible": {"llm.chat", "speech.stt", "speech.tts", "vision.analyze"},
     "fal_video": set(FAL_MODELS),
+    DASHSCOPE_KIND: set(DASHSCOPE_MODELS),
 }
 
 
@@ -122,8 +122,10 @@ def admin_me(user: Reader):
 def provider_options(user: Reader):
     return {"approved_origins": sorted(providers.approved_origins()),
             "adapter_capabilities": {kind: sorted(items) for kind, items in ADAPTER_CAPABILITIES.items()},
-            "fal_queue": video_provider.QUEUE,
-            "fal_models": {capability: sorted(items) for capability, items in FAL_MODELS.items()}}
+            "fal_queue": FAL_QUEUE,
+            "fal_models": {capability: sorted(items) for capability, items in FAL_MODELS.items()},
+            "dashscope_origin": DASHSCOPE_ORIGIN,
+            "dashscope_models": {capability: sorted(items) for capability, items in DASHSCOPE_MODELS.items()}}
 
 
 @router.get("/providers")
@@ -138,12 +140,16 @@ def update_provider(data, provider):
             raise HTTPException(422, "模拟服务商无需连接地址和密钥")
         base_url = None
     else:
-        if not data.base_url or not (key or provider.encrypted_key):
+        if data.kind != DASHSCOPE_KIND and (not data.base_url or not (key or provider.encrypted_key)):
             raise HTTPException(422, "请提供服务商地址和 API Key")
         if data.kind == "fal_video":
-            if data.base_url.rstrip("/") != video_provider.QUEUE:
+            if data.base_url.rstrip("/") != FAL_QUEUE:
                 raise HTTPException(422, "fal 视频服务使用固定队列地址")
-            base_url = video_provider.QUEUE
+            base_url = FAL_QUEUE
+        elif data.kind == DASHSCOPE_KIND:
+            if data.base_url and data.base_url.rstrip("/") != DASHSCOPE_ORIGIN:
+                raise HTTPException(422, "阿里云百炼使用中国内地固定地址")
+            base_url = DASHSCOPE_ORIGIN
         else:
             base_url = providers.permitted_url(data.base_url)
         if provider.base_url and provider.base_url != base_url and not key:
@@ -189,6 +195,8 @@ def test_provider(provider_id: UUID, request: Request, user: Writer, db: Db):
         raise HTTPException(409, "服务商已停用")
     if provider.kind == "fal_video":
         raise HTTPException(422, "fal 密钥通过实际生成任务验证，提交会产生费用")
+    if provider.kind == DASHSCOPE_KIND:
+        raise HTTPException(422, "百炼密钥通过生成任务验证，提交会产生费用")
     mock = provider.kind == "mock"
     reason = None if mock else providers.ADAPTERS[provider.kind].connection_error(provider)
     save(db, request, user, "provider.test.failed" if reason else "provider.test.ok", provider.id)
@@ -208,6 +216,8 @@ def validate_model(db, data):
         raise HTTPException(422, "该服务商适配器不支持所选模型能力")
     if provider.kind == "fal_video" and data.model_id not in FAL_MODELS[data.capability]:
         raise HTTPException(422, "请使用该能力支持的 fal 模型 ID")
+    if provider.kind == DASHSCOPE_KIND and data.model_id not in DASHSCOPE_MODELS[data.capability]:
+        raise HTTPException(422, "请使用该能力支持的阿里云百炼模型 ID")
     native_id = providers.native_speech_models(provider).get(data.capability)
     if native_id and data.model_id != native_id:
         raise HTTPException(422, f"该能力请使用 DeepSeek 语音配置 ID {native_id}")
@@ -274,7 +284,10 @@ def set_route(capability: Capability, data: RouteInput, request: Request, user: 
             model = db.get(AIModel, model_id)
             if not model or model.capability != capability:
                 raise HTTPException(422, "模型与路由能力不匹配")
-            if not model.enabled or not providers.available(db.get(Provider, model.provider_id)):
+            provider = db.get(Provider, model.provider_id)
+            pending_key = (provider and provider.enabled and provider.kind == DASHSCOPE_KIND
+                           and provider.base_url == DASHSCOPE_ORIGIN and not provider.encrypted_key)
+            if not model.enabled or not (providers.available(provider) or pending_key):
                 raise HTTPException(422, "请选择已启用且服务商可用的模型")
     values = data.model_dump()
     db.execute(insert(AIRoute).values(capability=capability, **values)

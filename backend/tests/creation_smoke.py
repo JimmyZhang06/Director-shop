@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Event
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -13,6 +14,7 @@ from app.db import engine
 from app.models import (AIAccessPolicy, AIModel, AIRoute, CapabilityUsage, ChatUsage, CreationRecord,
                         Membership, Project, Provider, VideoJob, Workspace, now)
 from app.providers import ProviderError
+from app.video_provider import MODEL
 from tests.planner_smoke import account
 
 
@@ -223,8 +225,26 @@ def main():
     scoped_board = scoped["records"][-1]
     assert scoped_board["result"]["shots"][0] == first_shot
     assert scoped_board["result"]["shots"][1]["video_prompt"] == single_shot["instruction"]
-    applied = check(owner.post(flow + f"/artifacts/{scoped_board['id']}/confirm", json={"expected_revision": 10}))
+    edited_shots = [{**item, "script": "这是编辑器里写的开场。"} if item["id"] == first_shot["id"] else item
+                    for item in scoped_board["result"]["shots"]]
+    edited = {"expected_revision": 10, "request_key": str(uuid4()), "shots": edited_shots}
+    confirm_edited = flow + f"/artifacts/{scoped_board['id']}/confirm"
+    check(owner.post(flow + f"/artifacts/{manual['id']}/confirm", json=edited), 409)
+    check(reader.post(confirm_edited, json=edited), 403)
+    applied = check(owner.post(confirm_edited, json=edited))
+    assert applied["confirmed_storyboard_id"] == edited["request_key"]
+    assert applied["storyboard"]["shots"] == edited_shots and not applied["storyboard_needs_confirmation"]
+    assert next(item for item in applied["records"] if item["id"] == scoped_board["id"])["result"] == scoped_board["result"]
+    assert check(owner.post(confirm_edited, json=edited))["revision"] == 11
+    check(owner.post(confirm_edited, json={**edited, "shots": edited_shots[1:]}), 409)
     assert applied["storyboard"]["shots"][1]["video_prompt"] == single_shot["instruction"]
+    availability = path + "/media-availability"
+    assert all(not item["available"] for item in check(owner.get(availability)).values())
+    assert all(not item["available"] for item in check(reader.get(availability)).values())
+    with patch("app.videos.route_models", return_value=[(SimpleNamespace(model_id=MODEL), SimpleNamespace(kind="fal_video"))]):
+        modes = check(owner.get(availability))
+        assert modes["text_video"]["available"] and modes["text_video"]["remaining"] == 3
+        assert not modes["image_video"]["available"]
     check(owner.put(flow + "/details", json={
         "expected_revision": 11, "title": "拍摄约束", "brief": {"constraints": "不提价格和折扣"},
     }))
@@ -238,9 +258,21 @@ def main():
         new_script = check(owner.post(flow + "/generate", json=generate("script", 12, instruction="开场轻松一点")))
     assert new_script["brief"]["constraints"] == "不提价格和折扣"
     assert new_script["records"][-1]["result"]["segments"][0]["visual"]
+    current_script = new_script["records"][-1]["id"]
+    waiting_for_board = check(owner.post(flow + f"/artifacts/{current_script}/confirm", json={"expected_revision": 13}))
+    assert waiting_for_board["storyboard_needs_confirmation"]
+    history = check(owner.get(history_path))
+    assert next(item["progress"] for item in history if item["id"] == draft["id"])["storyboard_needs_confirmation"]
+    assert check(owner.get(path))["storyboard_needs_confirmation"]
+    assert waiting_for_board["storyboard"]["number"] == 11
+    assert all(not item["available"] for item in check(owner.get(availability)).values())
+    for endpoint in ("images", "videos"):
+        check(owner.post(path + "/" + endpoint, json={"shot_id": first_shot["id"], "expected_revision": 14,
+                    "request_key": str(uuid4()), "confirmed": True}), 409)
     print("Creation permissions, quota, idempotence, revision conflicts, both branches and legacy storyboard passed.")
     print("Concurrent recovery, single quota charge, genuine failure retry and expired result passed.")
     print("Shot prompt editing, target isolation, confirmation and creative constraints passed.")
+    print("Edited confirmation, retry, per-mode availability and previous-script guards passed.")
 
 
 if __name__ == "__main__":

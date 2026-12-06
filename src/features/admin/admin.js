@@ -16,7 +16,8 @@ const roles = {
   workspace_owner: '所有者', workspace_admin: '工作空间管理员',
   creator: '创作者', editor: '编辑者', viewer: '只读成员',
 };
-const kinds = { mock: 'Mock · 开发测试', openai_compatible: 'OpenAI 兼容', fal_video: 'fal · 图片与视频' };
+const kinds = {mock: 'Mock · 开发测试', openai_compatible: 'OpenAI 兼容', fal_video: 'fal · 图片与视频', dashscope_media: '阿里云百炼 · 图片与视频'};
+const pendingDashScopeKey = provider => provider?.kind === 'dashscope_media' && provider.enabled && !provider.key_mask;
 const pages = {
   overview: { title: '配置概览', path: '/admin', keys: [], icon: 'layout-grid' },
   providers: { title: '服务商', path: '/admin/providers', keys: ['providers', 'provider-options'], icon: 'plug' },
@@ -251,7 +252,8 @@ export async function mountAdmin(root) {
 
   function providerForm(panel, provider = {}) {
     editForm(panel, provider.id ? `编辑 ${provider.name}` : '新增服务商', form => {
-      const { approved_origins: origins, fal_queue: queue } = data['provider-options'];
+      const {approved_origins: origins, fal_queue: queue, dashscope_origin: dashscope} = data['provider-options'];
+      const fixedOrigins = {fal_video: queue, dashscope_media: dashscope};
       field(form, 'name', '名称', { value: provider.name, maxLength: 120 });
       const kind = field(form, 'kind', '适配器', {
         choices: kinds, value: provider.kind ?? 'openai_compatible', disabled: Boolean(provider.id),
@@ -289,6 +291,10 @@ export async function mountAdmin(root) {
           address.textContent = 'fal 使用固定队列地址。';
           return;
         }
+        if (kind.value === 'dashscope_media') {
+          address.textContent = '使用阿里云百炼中国内地（北京）API Key。可以先保存配置，之后再填写密钥。';
+          return;
+        }
         const value = url.value.trim();
         if (!value) {
           address.textContent = '填写服务商提供的 HTTPS 基础地址。';
@@ -313,9 +319,9 @@ export async function mountAdmin(root) {
         const mock = kind.value === 'mock';
         url.disabled = key.disabled = mock;
         url.closest('label').hidden = key.closest('label').hidden = addressHelp.hidden = mock;
-        url.readOnly = kind.value === 'fal_video';
-        url.value = url.readOnly ? queue : compatibleUrl;
-        key.required = !mock && !provider.key_mask;
+        url.readOnly = Boolean(fixedOrigins[kind.value]);
+        url.value = fixedOrigins[kind.value] ?? compatibleUrl;
+        key.required = !mock && kind.value !== 'dashscope_media' && !provider.key_mask;
         updateAddress();
       }
       kind.addEventListener('change', updateFields);
@@ -335,7 +341,8 @@ export async function mountAdmin(root) {
 
   function modelForm(panel, model = {}) {
     editForm(panel, model.id ? `编辑 ${model.label}` : '新增模型', form => {
-      const { adapter_capabilities: adapterCapabilities, fal_models: falModels } = data['provider-options'];
+      const {adapter_capabilities: adapterCapabilities, fal_models: falModels, dashscope_models: dashscopeModels} = data['provider-options'];
+      const mediaModels = {fal_video: falModels, dashscope_media: dashscopeModels};
       const candidates = data.providers.filter(item => !model.id || adapterCapabilities[item.kind].includes(model.capability));
       const providerOptions = Object.fromEntries(candidates.map(item => [item.id, item.name]));
       const provider = field(form, 'provider_id', '服务商', {
@@ -346,7 +353,7 @@ export async function mountAdmin(root) {
         choices: {}, disabled: Boolean(model.id),
       });
       const modelId = field(form, 'model_id', '供应商模型 ID', { value: model.model_id, maxLength: 160 });
-      const falModelId = field(form, 'fal_model_id', 'fal 模型 ID', { choices: {} });
+      const mediaModelId = field(form, 'media_model_id', '生成模型 ID', {choices: {}});
       const parametersField = field(form, 'parameters', '模型参数（JSON）', {
         value: JSON.stringify(model.parameters ?? {}), maxLength: 4000, wide: true,
       });
@@ -357,14 +364,14 @@ export async function mountAdmin(root) {
       let manualModelId = modelId.value;
       modelId.addEventListener('input', () => { manualModelId = modelId.value; });
 
-      function updateModelIds(preferred = falModelId.value) {
+      function updateModelIds(preferred = mediaModelId.value) {
         const selected = candidates.find(item => item.id === provider.value);
-        const useFal = selected?.kind === 'fal_video';
+        const choices = mediaModels[selected?.kind];
         const nativeId = selected?.native_speech_models?.[capability.value];
-        const ids = useFal ? falModels[capability.value] ?? [] : [];
-        setOptions(falModelId, Object.fromEntries(ids.map(id => [id, id])), preferred);
-        falModelId.closest('label').hidden = falModelId.disabled = !useFal;
-        modelId.closest('label').hidden = modelId.disabled = useFal;
+        const ids = choices?.[capability.value] ?? [];
+        setOptions(mediaModelId, Object.fromEntries(ids.map(id => [id, id])), preferred);
+        mediaModelId.closest('label').hidden = mediaModelId.disabled = !choices;
+        modelId.closest('label').hidden = modelId.disabled = Boolean(choices);
         modelId.readOnly = Boolean(nativeId);
         modelId.value = nativeId ?? manualModelId;
         voiceHint.hidden = !(nativeId && capability.value === 'speech.tts');
@@ -392,7 +399,7 @@ export async function mountAdmin(root) {
           throw new Error('模型参数须为 JSON 对象，例如 {}');
         }
         return {
-          provider_id: values.get('provider_id'), label: values.get('label'), model_id: values.get('model_id') ?? values.get('fal_model_id'),
+          provider_id: values.get('provider_id'), label: values.get('label'), model_id: values.get('model_id') ?? values.get('media_model_id'),
           capability: capability.value, parameters, enabled: values.get('enabled') === 'on',
         };
       };
@@ -495,14 +502,14 @@ export async function mountAdmin(root) {
     const panel = section();
     if (!data.providers.length) panel.append(node('p', '暂无服务商。添加连接后即可创建模型。', 'admin-muted'));
     for (const provider of data.providers) {
-      const state = !provider.enabled ? '已停用' : provider.available ? '已启用' : '配置不可用';
+      const state = !provider.enabled ? '已停用' : provider.available ? '已启用' : pendingDashScopeKey(provider) ? '待填写 API Key' : '配置不可用';
       const { row, controls } = recordRow(panel, provider.name, [kinds[provider.kind], provider.base_url],
         badge(state, provider.available ? 'success' : provider.enabled ? 'warning' : ''), 'plug');
       if (!writable) continue;
       const edit = link('编辑', `${pages.providers.path}?edit=${encodeURIComponent(provider.id)}`);
       edit.setAttribute('aria-label', `编辑 ${provider.name}`);
       controls.append(edit);
-      if (provider.enabled && provider.kind !== 'fal_video') {
+      if (provider.enabled && ['mock', 'openai_compatible'].includes(provider.kind)) {
         const feedback = node('p', '', 'admin-status admin-record-feedback');
         feedback.setAttribute('role', 'status');
         const test = action('测试连接', () => run(test, async () => {
@@ -536,7 +543,7 @@ export async function mountAdmin(root) {
     if (!data.providers.length && writable) panel.append(link('先创建服务商，再添加模型', pages.providers.path, 'admin-text-link'));
     for (const model of data.models) {
       const provider = data.providers.find(item => item.id === model.provider_id);
-      const state = !model.enabled ? '已停用' : provider?.available ? '已启用' : '服务商不可用';
+      const state = !model.enabled ? '已停用' : provider?.available ? '已启用' : pendingDashScopeKey(provider) ? '待填写 API Key' : '服务商不可用';
       const { controls } = recordRow(panel, model.label, [model.model_id, `${provider?.name ?? '未知服务商'} · ${capabilities[model.capability]}`],
         badge(state, model.enabled ? provider?.available ? 'success' : 'warning' : ''), 'boxes');
       if (writable) {
@@ -551,11 +558,12 @@ export async function mountAdmin(root) {
     setHeading('能力路由', '为每项能力选择已启用的默认模型和备用模型。');
     if (writable) actions.append(link('管理模型', pages.models.path));
     const panel = section();
-    const approvedProviders = new Set(data.providers.filter(item => item.available).map(item => item.id));
+    const approvedProviders = new Map(data.providers.filter(item => item.available || pendingDashScopeKey(item)).map(item => [item.id, item]));
     for (const [capability, title] of Object.entries(capabilities)) {
       const matches = data.models.filter(item => item.capability === capability);
       const available = matches.filter(item => item.enabled && approvedProviders.has(item.provider_id));
-      const options = Object.fromEntries(available.map(item => [item.id, item.label]));
+      const options = Object.fromEntries(available.map(item => [item.id,
+        item.label + (pendingDashScopeKey(approvedProviders.get(item.provider_id)) ? '（待 API Key）' : '')]));
       const route = data.routes.find(item => item.capability === capability);
       function label(id, empty) {
         if (!id) return empty;

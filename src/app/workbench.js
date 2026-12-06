@@ -1,6 +1,7 @@
 import '../styles/workbench.css';
 import '../shared/conversation.css';
 import { state, loadPreset } from './state.js';
+import { editorState } from '../features/storyboard/state.js';
 import { mountShell } from './shell.js';
 import { renderAll } from './render.js';
 import { currentRoute, goToStage, loginUrl, rememberProjectStage, updateRoute, watchRoute, workbenchUrl } from './router.js';
@@ -20,7 +21,8 @@ import { initMobileTools } from '../features/panels/mobile-tools.js';
 import { cancelProductionRun, initProduction, stopPlayback } from '../features/production/production.js';
 import { closeCloudVideos } from '../features/production/cloud-video.js';
 import {
-  canLeaveCloudProject, clearEditorDrafts, initCloudStoryboardTools, openSavedProject, refreshCloudStoryboardTools, rememberEditorDraft,
+  canLeaveCloudProject, clearEditorDrafts, currentStoryboardDraft, hasSavedStoryboard, initCloudStoryboardTools,
+  openSavedProject, openStoryboardDraft, refreshCloudStoryboardTools, rememberEditorDraft,
 } from '../features/projects/cloud.js';
 import { initEditor } from '../features/storyboard/editor.js';
 import { initVoice } from '../features/voice/voice.js';
@@ -55,6 +57,7 @@ export function mountWorkbench(root) {
     voice.close(false);
     closeChat();
     stopCreationView();
+    workbench.querySelector('#editorPreview video')?.pause();
     stopCreationTasks();
     cancelProductionRun();
     stopPlayback();
@@ -90,10 +93,20 @@ export function mountWorkbench(root) {
     flow.linkedShot = shot;
   }
 
+  function openBoardForReview(project, {replace = false} = {}) {
+    const draft = currentStoryboardDraft(project);
+    if (draft) {
+      updateRoute(workbenchUrl({project: project.id, stage: 'editor', draft: draft.id}), {replace});
+    } else {
+      showToast('请在聊想法里为当前剧本生成分镜。');
+      updateRoute(workbenchUrl({project: project.id, cloud: true}), {replace});
+    }
+  }
+
   async function openProject(route) {
     opening?.abort();
     const request = opening = new AbortController();
-    const {project, stage, cloud, brief} = route;
+    const {project, stage, cloud, brief, draft} = route;
     const previousFlow = state.creationFlow?.project?.id === project ? state.creationFlow : null;
     rememberEditorDraft();
     loadPreset(state.presetKey);
@@ -102,7 +115,23 @@ export function mountWorkbench(root) {
     state.stage = 'chat';
     renderAll();
     try {
-      if (stage !== 'chat') {
+      if (stage === 'editor' && draft) {
+        const detail = await creation.get(project, {signal: request.signal});
+        if (request.signal.aborted) return;
+        const artifact = currentStoryboardDraft(detail);
+        if (!artifact) {
+          updateRoute(workbenchUrl({project, stage: detail.storyboard && !detail.storyboard_needs_confirmation ? 'editor' : 'chat'}), {replace: true});
+          return;
+        }
+        if (artifact.id !== draft) {
+          showToast('已打开最新分镜草稿。');
+          openBoardForReview(detail, {replace: true});
+          return;
+        }
+        openStoryboardDraft(detail, artifact);
+        if (previousFlow?.project.revision === detail.revision) state.creationFlow = previousFlow;
+        else openCreationFlow({project: detail});
+      } else if (stage !== 'chat') {
         const saved = await openSavedProject(project, {signal: request.signal});
         if (request.signal.aborted) return;
         if (!saved) {
@@ -115,6 +144,12 @@ export function mountWorkbench(root) {
           const detail = await creation.get(project, {signal: request.signal}).catch(() => null);
           if (request.signal.aborted) return;
           if (detail?.director_chat) openCreationFlow({project: detail});
+        }
+        const activeProject = state.creationFlow?.project ?? state.cloudProject;
+        if (state.cloudProject.storyboard_needs_confirmation || activeProject.storyboard_needs_confirmation ||
+            (stage === 'production' && currentStoryboardDraft(activeProject))) {
+          openBoardForReview(activeProject, {replace: true});
+          return;
         }
       } else {
         const detail = await creation.get(project, {signal: request.signal});
@@ -164,10 +199,15 @@ export function mountWorkbench(root) {
     const projectChanged = Boolean(route.project && loaded !== route.project);
     const board = state.creationFlow?.project?.storyboard;
     const needsSaved = route.stage !== 'chat' && Boolean(route.project) && (!state.cloudProject ||
-      (board && board.number > state.cloudProject.versions.at(-1)?.number));
+      (state.cloudProject.draftArtifact ?? null) !== route.draft ||
+      (!route.draft && (state.creationFlow?.project?.storyboard_needs_confirmation ||
+        (route.stage === 'production' && currentStoryboardDraft(state.creationFlow?.project)) ||
+        (board && board.number > state.cloudProject.versions.at(-1)?.number))));
     const needsCreation = route.stage === 'chat' && ((!state.creationFlow && (route.cloud || projectsWithCreation.has(route.project))) ||
       (state.creationFlow?.project?.director_chat && state.cloudProject?.revision > state.creationFlow.project.revision));
-    setSurface([key, route.tool ?? route.stage].join('/'), route.tool);
+    const tool = route.archive && route.tool !== 'sky' ? null : route.tool;
+    workbench.querySelector('.app-shell').toggleAttribute('data-archive', route.archive);
+    setSurface([key, tool ?? route.stage].join('/'), tool);
     if (route.project && (projectChanged || needsSaved || needsCreation)) {
       setProjectView(key);
       void openProject(route);
@@ -182,10 +222,18 @@ export function mountWorkbench(root) {
     setProjectView(key);
     if (key === 'example' && !state.creationFlow) openCreationFlow({example: true});
     if (route.archive && !state.creationFlow?.archive) {
-      openCreationFlow({project: structuredClone(shiguangProject), archive: true});
+      const project = structuredClone(shiguangProject);
+      openCreationFlow({project, archive: true});
+      state.projectTitle = project.title;
+      state.brief = project.brief;
+      editorState.shots = project.storyboard.shots;
+      editorState.activeShotId = editorState.shots[0].id;
+      editorState.storyboardVersion = `v${project.storyboard.number}`;
+      editorState.versions = [{version: editorState.storyboardVersion, label: `${editorState.storyboardVersion} · 已确认分镜`,
+        shots: editorState.shots}];
     }
     if (key === 'new' && !state.creationFlow) openCreationFlow();
-    state.stage = route.archive ? 'chat' : route.stage;
+    state.stage = route.stage;
     if (route.stage === 'chat') openLinkedShot(route);
     rememberProjectStage(route.project, route.stage);
     renderAll();
@@ -205,23 +253,25 @@ export function mountWorkbench(root) {
     else goToStage('chat');
   });
   document.querySelectorAll('.stage-btn').forEach(button => button.addEventListener('click', () => {
-    if (state.creationFlow?.archive) {
-      const route = currentRoute();
-      if (route.tool) updateRoute(route.path);
-      document.querySelector('.studio-reading-back')?.click();
-      const stream = document.getElementById('chatStream');
-      const stage = button.dataset.stage;
-      if (stage === 'editor') stream.querySelector('[data-archive-board]')?.click();
-      else if (stage === 'production') stream.querySelector('#shiguang-final')?.scrollIntoView({block: 'start'});
-      else document.getElementById('chatScroll').scrollTop = 0;
+    const stage = button.dataset.stage;
+    const flow = state.creationFlow;
+    const project = flow?.project;
+    if (state.cloudProject?.busy) return;
+    if (stage === 'production' && state.stage === 'editor' && state.cloudProject?.draftArtifact) {
+      showToast('请先确认分镜，再看成片。');
       return;
     }
-    if (state.creationFlow && button.dataset.stage !== 'chat' &&
-        (!state.creationFlow.project?.storyboard || state.creationFlow.example)) {
-      showToast('先在对话里生成并确认分镜。');
+    if (stage !== 'chat' && flow && !flow.archive && (!project?.storyboard || project.storyboard_needs_confirmation ||
+        currentStoryboardDraft(project))) {
+      if (project && !flow.example) openBoardForReview(project);
+      else showToast('先在聊想法里写剧本并生成分镜。');
       return;
     }
-    goToStage(button.dataset.stage, state.creationFlow?.project?.id);
+    if (stage === 'production' && state.cloudProject && !hasSavedStoryboard()) {
+      showToast(state.cloudProject.draftArtifact ? '请先确认分镜，再看成片。' : '请先保存分镜，再看成片。');
+      return;
+    }
+    goToStage(stage, project?.id);
   }));
   document.querySelectorAll('.preset-btn').forEach(button => button.addEventListener('click', () => {
     if (!canLeaveCloudProject()) return;

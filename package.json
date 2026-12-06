@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:browser": "npm run build && node tests/workbench-lifecycle.cjs && node tests/creation-shot-prompts.cjs && node tests/creation-recovery.cjs && node tests/account-history.cjs"
+    "test:browser": "npm run build && node tests/workbench-lifecycle.cjs && node tests/creation-shot-prompts.cjs && node tests/creation-recovery.cjs && node tests/account-history.cjs && node tests/production-handoff.cjs && node tests/shop-examples.cjs"
   },
   "dependencies": {
     "chart.js": "4.4.1",

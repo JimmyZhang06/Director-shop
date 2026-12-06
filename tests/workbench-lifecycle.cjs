@@ -290,7 +290,7 @@ const checks = {
       });
       assert.equal(statusFade.start, 0);
       assert.match(statusFade.fade, /rgba\(0, 0, 0, 0\) 100%\)$/);
-      assert.ok(statusFade.end > statusFade.capsuleBottom);
+      assert.ok(statusFade.end - statusFade.capsuleBottom >= 16, 'The status tint must extend below the mobile navigation capsule');
       const layoutBottom = await page.evaluate(() => document.documentElement.clientHeight);
       assert.equal(await composer.evaluate(element => element.getBoundingClientRect().bottom), layoutBottom);
       assert.ok(await input.evaluate(element => element.getBoundingClientRect().bottom <= document.documentElement.clientHeight - 34));
@@ -509,7 +509,7 @@ const checks = {
     }
   },
   async cloud(browser) {
-    let reads = 0;
+    let completed = false;
     let releaseOther;
     let startedOther;
     const otherStarted = new Promise(resolve => { startedOther = resolve; });
@@ -523,6 +523,7 @@ const checks = {
       assert.equal(await dialog.getByRole('button', {name: '提交生成'}).isVisible(), false);
       await dialog.getByRole('button', {name: '关闭'}).click();
       await page.locator('.stage-btn[data-stage=editor]').click();
+      completed = true;
       await page.goBack();
       await page.locator('#btnStartOrApprove').click();
       await dialog.getByText('已完成').waitFor();
@@ -551,7 +552,6 @@ const checks = {
           return true;
         }
         if (pathname.endsWith('/videos')) {
-          const completed = ++reads > 1;
           await route.fulfill({json: [{
             id: 'job1', version: 1, shot_id: 's1', status: completed ? 'completed' : 'queued',
             created_at: '2026-12-03T12:00:00Z', video_url: completed ? origin + '/preview.mp4' : null,

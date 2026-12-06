@@ -72,7 +72,7 @@
 .app-header::before {
   content: "";
   position: absolute;
-  inset: calc(0px - env(safe-area-inset-top)) 0 0;
+  inset: calc(0px - env(safe-area-inset-top)) 0 calc(0px - var(--status-fade-overhang, 0px));
   pointer-events: none;
   background: linear-gradient(
     to bottom,
@@ -106,8 +106,8 @@
   }
 
   .app-header {
-    /* The status tint ends after the navigation capsule and its bottom padding. */
     --status-fade-end: 100%;
+    --status-fade-overhang: 0.75rem;
     display: flex;
     min-height: 0;
     gap: 0.25rem;
