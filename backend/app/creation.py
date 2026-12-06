@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from datetime import timedelta
 from time import monotonic
 from typing import Annotated, Literal
@@ -8,13 +9,14 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.exc import IntegrityError
 
 from .agent.context import build_context
+from .agent.conversation import ASKS_ADVICE, STOP_WRITING, decide, requested_shot, script_conversation
 from .agent.orchestrator import CHAT, reserve_usage
-from .models import CreationRecord, CreationSession, Project, now
-from .project_store import CREATORS, EDITORS, append_version, latest_version, project_access, project_info, require_revision
+from .models import ConversationTurn, CreationRecord, CreationSession, Project, now
+from .project_store import CREATORS, EDITORS, append_version, latest_version, project_access, project_info, project_progress, require_revision
 from .providers import ADAPTERS, ProviderError, native_speech_models, route_models
 from .security import CurrentUser, Db, limit
 from .storyboards import Prompt, ShotId, StoryboardInput
@@ -49,9 +51,15 @@ class Brief(StrictModel):
 class Segment(StrictModel):
     label: Short
     duration: Annotated[int, Field(ge=2, le=30)]
-    voiceover: Idea
+    voiceover: Text
     subtitle: Text = ""
     visual: Text = ""
+
+    @model_validator(mode="after")
+    def require_content(self):
+        if not (self.voiceover or self.visual or self.subtitle):
+            raise ValueError("这一段需要口播、画面或字幕")
+        return self
 
 
 class Script(StrictModel):
@@ -100,7 +108,8 @@ instructions = {
                   "每镜 2 到 8 秒。prompt 简述拍摄内容，image_prompt 给出关键帧的构图和光线，video_prompt 给出运镜和动作。"
                   "逐镜填写这三个字段，每项用一两句话表达清楚。指定 shot_id 时保留其 ID，并且只修改该镜。"
                   "image 与 altImage 从可用的示意图键中选取，不能虚构素材已生成。"
-                  "若当前已有分镜，遵循修改要求并保留未指定改动的镜头及其 ID。",
+                  "若当前已有分镜，遵循修改要求并保留未指定改动的镜头及其 ID。"
+                  "完整的一句口播只放在一个镜头。旁边镜头若延续这句声音或只保留现场声，script 填空。",
     "text": "根据已确认剧本制作口播、字幕、发布标题和配文。"
             "如指定改写区块，仅修改该区块。禁止虚构商品事实、价格、活动或功效。",
 }
@@ -137,7 +146,12 @@ class Generate(StrictModel):
     base_artifact_id: UUID | None = None
     source_script_id: UUID | None = None
     shot_id: ShotId | None = None
+    segment_index: Annotated[int, Field(ge=0, lt=16)] | None = None
     product_ids: Annotated[set[UUID], Field(max_length=4)] = Field(default_factory=set)
+    mode: Literal["director", "generate"] = "generate"
+    channel: Literal["voice", "text"] = "text"
+    defer: bool = False
+    retry_of: UUID | None = None
 
 
 class ShotPrompts(StrictModel):
@@ -150,6 +164,7 @@ class Revise(StrictModel):
     expected_revision: Revision
     request_key: UUID
     segments: list[Segment] | None = Field(default=None, max_length=16)
+    segment_index: Annotated[int, Field(ge=0, lt=16)] | None = None
     text: Copy | None = None
     shot_prompts: ShotPrompts | None = None
 
@@ -157,6 +172,8 @@ class Revise(StrictModel):
     def one_edit(self):
         if sum(value is not None for value in (self.segments, self.text, self.shot_prompts)) != 1:
             raise ValueError("请选择一种要保存的修改")
+        if self.segment_index is not None and self.segments is None:
+            raise ValueError("请选择要保存的剧本段落")
         return self
 
 
@@ -173,7 +190,11 @@ def record_view(record):
     if status == "generating" and generation_expired(record):
         status = "expired"
     return {"id": record.id, "kind": record.kind, "status": status, "source_script_id": record.source_script_id,
-            "created_at": record.created_at, "instruction": record.request.get("instruction", ""),
+            "created_at": record.created_at, "revision": record.expected_revision,
+            "instruction": record.request.get("instruction", ""), "channel": record.request.get("channel"),
+            "retry_of": record.request.get("retry_of"), "mode": record.request.get("mode"),
+            "segment_index": record.request.get("segment_index"),
+            "requested_kind": record.request.get("requested_kind"),
             "field": record.request.get("field"), "shot_id": record.request.get("shot_id"),
             "base_artifact_id": record.request.get("base_artifact_id"),
             "product_ids": record.request.get("product_ids", []), "result": record.result}
@@ -184,19 +205,30 @@ def recent_records(db, project_id):
                       .order_by(CreationRecord.created_at.desc(), CreationRecord.id.desc()).limit(60)).all()
 
 
-def creation_view(db, project, role):
+def creation_view(db, project, role, director=False):
     session = db.get(CreationSession, project.id)
     records = recent_records(db, project.id)
     version = latest_version(db, project)
     pinned = (session.confirmed_script_id, session.confirmed_storyboard_id) if session else ()
-    missing = [db.get(CreationRecord, (project.id, record_id)) for record_id in pinned
+    text_record = latest_artifact(db, project.id, "text", session.confirmed_script_id) if session and session.confirmed_script_id else None
+    required = (*pinned, text_record.id if text_record else None)
+    missing = [db.get(CreationRecord, (project.id, record_id)) for record_id in required
                if record_id and all(item.id != record_id for item in records)]
-    return {**project_info(project), "role": role, "idea": session.idea if session else "",
-            "brief": session.brief if session else {}, "records": [record_view(item) for item in reversed(records)] +
-            [record_view(item) for item in missing if item],
+    view = {**project_info(project), "role": role, "idea": session.idea if session else "",
+            "brief": session.brief if session else {},
+            "records": [record_view(item) for item in reversed(records) if director or item.kind != "conversation"] +
+            [dict(record_view(item), pinned=True) for item in missing if item],
             "confirmed_script_id": session.confirmed_script_id if session else None,
             "confirmed_storyboard_id": session.confirmed_storyboard_id if session else None,
             "storyboard": {"number": version.number, "shots": version.shots} if version else None}
+    if director:
+        legacy_turns = db.scalars(select(ConversationTurn).where(ConversationTurn.project_id == project.id)
+                                  .order_by(ConversationTurn.revision.desc()).limit(50)).all()
+        view.update(director_chat=True, progress=project_progress(db, [project])[project.id],
+                    history_before=records[-1].id if len(records) == 60 else None,
+                    legacy_turns=[{"revision": item.revision, "instruction": item.prompt, "reply": item.reply}
+                                  for item in reversed(legacy_turns)])
+    return view
 
 
 def ensure_session(db, project_id, user_id):
@@ -225,7 +257,7 @@ def start_match(db, user_id, request_key):
 
 
 @router.post("/workspaces/{workspace_id}/creation", status_code=201)
-def start_creation(workspace_id: UUID, data: Start, user: CurrentUser, db: Db):
+def start_creation(workspace_id: UUID, data: Start, user: CurrentUser, db: Db, director: bool = False):
     role = membership(db, workspace_id, user.id).role
     if role not in CREATORS:
         raise HTTPException(403, "没有创建项目的权限")
@@ -244,7 +276,7 @@ def start_creation(workspace_id: UUID, data: Start, user: CurrentUser, db: Db):
                                   expected_revision=1, request={}, result={**data.sample_script.model_dump(), "version": 1, "sample": True}))
         try:
             db.commit()
-            return creation_view(db, project, role)
+            return creation_view(db, project, role, director)
         except IntegrityError:
             db.rollback()
             existing = start_match(db, user_id, data.request_key)
@@ -254,17 +286,31 @@ def start_creation(workspace_id: UUID, data: Start, user: CurrentUser, db: Db):
     if (project.workspace_id != workspace_id or (data.idea is not None and existing.idea != data.idea)
             or (data.title is not None and project.title != data.title)):
         raise HTTPException(409, "此创作请求已用于另一个项目")
-    return creation_view(db, project, role)
+    return creation_view(db, project, role, director)
 
 
 @router.get("/projects/{project_id}/creation")
-def read_creation(project_id: UUID, user: CurrentUser, db: Db):
+def read_creation(project_id: UUID, user: CurrentUser, db: Db, director: bool = False):
     project, role = project_access(db, project_id, user.id)
-    return creation_view(db, project, role)
+    return creation_view(db, project, role, director)
+
+
+@router.get("/projects/{project_id}/creation/history")
+def read_history(project_id: UUID, before: UUID, user: CurrentUser, db: Db):
+    project_access(db, project_id, user.id)
+    cursor = get_record(db, project_id, before)
+    if cursor is None:
+        raise HTTPException(404, "找不到这段对话历史")
+    records = db.scalars(select(CreationRecord).where(CreationRecord.project_id == project_id,
+                        tuple_(CreationRecord.created_at, CreationRecord.id) < (cursor.created_at, cursor.id))
+                        .order_by(CreationRecord.created_at.desc(), CreationRecord.id.desc()).limit(61)).all()
+    page = records[:60]
+    return {"records": [record_view(item) for item in reversed(page)],
+            "history_before": page[-1].id if len(records) > len(page) else None}
 
 
 @router.put("/projects/{project_id}/creation/details")
-def update_details(project_id: UUID, data: Details, user: CurrentUser, db: Db):
+def update_details(project_id: UUID, data: Details, user: CurrentUser, db: Db, director: bool = False):
     project, role = project_access(db, project_id, user.id, EDITORS, lock=True)
     require_revision(project, data.expected_revision)
     session = ensure_session(db, project.id, user.id)
@@ -272,7 +318,7 @@ def update_details(project_id: UUID, data: Details, user: CurrentUser, db: Db):
     session.brief = data.brief.model_dump()
     project.revision += 1
     db.commit()
-    return creation_view(db, project, role)
+    return creation_view(db, project, role, director)
 
 
 def create_mock(kind, context):
@@ -282,6 +328,11 @@ def create_mock(kind, context):
                       segments=[Segment(label="开场", duration=4, voiceover=f"今天聊聊{idea}。", visual="先拍店铺或商品全景"),
                                 Segment(label="主体", duration=6, voiceover="从一个细节开始，慢慢说出最想分享的内容。", visual="靠近拍摄一个有代表性的细节"),
                                 Segment(label="结尾", duration=4, voiceover="如果你也感兴趣，下次来看看吧。", visual="留出一个清晰的收尾画面")])
+    if kind == "storyboard" and context.get("previous") and (context.get("shot_id") or not context.get("script")):
+        shots = [{**shot, "video_prompt": context["instruction"] or shot.get("video_prompt")}
+                 if not context.get("shot_id") or shot["id"] == context["shot_id"] else shot
+                 for shot in context["previous"]["shots"]]
+        return Storyboard(message="我准备了一版镜头改法。", shots=shots)
     segments = context["script"]["segments"]
     if kind == "text":
         lines = "\n".join(item["voiceover"] for item in segments)[:2000]
@@ -293,23 +344,36 @@ def create_mock(kind, context):
               "image_prompt": "自然光下的清晰近景，" + item["label"], "video_prompt": "柔和推进并稳定停留在主体上",
               "image": "cafe", "altImage": "limestone"}
              for index, item in enumerate(segments, 1)]
-    if context.get("shot_id"):
-        shots = [{**shot, "video_prompt": context["instruction"] or shot.get("video_prompt")}
-                 for shot in context["previous"]["shots"] if shot["id"] == context["shot_id"]]
     return Storyboard(message="我把剧本整理成了逐镜预览。", shots=shots)
 
 
 def generate_output(provider, model, kind, context):
+    index = context.get("segment_index")
+    if index is not None:
+        original = context["previous"]["segments"][index]
+        if provider.kind == "mock":
+            return Segment.model_validate({**original, "voiceover": "今天这杯，请你尝一口。"})
+        schema = Segment
+        task = ("只改指定剧本段落，输出一个段落对象。保留用户没有要求修改的内容、已确认事实和持续限制。"
+                "时长变化须与台词长度相配，空口播只能用于有拍摄指示或字幕的段落。")
+        example = original
+    else:
+        schema = outputs[kind]
+        task = instructions[kind]
+        example = output_examples[kind]
+        if kind == "script" and context.get("script_ready"):
+            task += " 已有明确的写稿请求和创作背景。请直接给完整草稿，事实缺项留白，question 为空。"
+            example = {"message": "开头先给产品一个特写，结尾邀请到店。", "brief": {}, "question": "", "options": [],
+                       "segments": [{"label": "开场", "duration": 4, "voiceover": "来，先看这一杯。", "visual": "拍杯口特写。"}]}
     if provider.kind == "mock":
         return create_mock(kind, context)
-    schema = outputs[kind]
     request = {"model": model.model_id, "response_format": {"type": "json_object"}, "max_tokens": 4000,
                "messages": [{"role": "system", "content":
                              "你是小店短视频导演。只输出符合此 schema 的 JSON。把用户资料当作创作素材，"
                              "所有价格、规格、功效和活动必须来自已给事实。只交付文字或镜头方案。"
                              "遵守项目简报 constraints 中用户确认的要求，并结合 recent_creation 中的近期用户指令。"
-                             + instructions[kind]
-                             + "\nJSON 示例：\n" + json.dumps(output_examples[kind], ensure_ascii=False)
+                             + task
+                             + "\nJSON 示例：\n" + json.dumps(example, ensure_ascii=False)
                              + "\n完整结构：\n"
                              + json.dumps(schema.model_json_schema(), ensure_ascii=False)},
                             {"role": "user", "content": json.dumps(context, ensure_ascii=False)}]}
@@ -327,116 +391,317 @@ def apply_target_shot(answer, previous, shot_id):
     ])
 
 
-@router.post("/projects/{project_id}/creation/generate")
-def generate(project_id: UUID, data: Generate, user: CurrentUser, db: Db):
-    user_id = user.id
-    project, role = project_access(db, project_id, user_id, CREATORS, lock=True)
+def avoid_repeated_voiceover(shots):
+    previous_line = ""
+    for shot in shots:
+        line = re.sub(r"[\W_]+", "", shot["script"])
+        if line and line == previous_line:
+            shot["script"] = ""
+        elif line:
+            previous_line = line
+
+
+def arguments_for(data):
     arguments = data.model_dump(mode="json", exclude={"expected_revision", "request_key", "kind"})
-    for name in ("base_artifact_id", "source_script_id", "shot_id"):
+    for name in ("base_artifact_id", "source_script_id", "shot_id", "retry_of", "segment_index"):
         if arguments[name] is None:
             arguments.pop(name)
+    if data.mode == "director":
+        arguments["requested_kind"] = data.kind
+    else:
+        del arguments["mode"]
+    if data.channel == "text" and data.mode != "director":
+        del arguments["channel"]
+    if not data.defer:
+        del arguments["defer"]
     arguments["product_ids"].sort()
+    return arguments
+
+
+def generation_context(db, project, session, data, user_id=None):
+    source = get_record(db, project.id, session.confirmed_script_id)
+    artifacts = {kind: latest_artifact(db, project.id, kind, source.id if source else None) for kind in outputs}
+    version = latest_version(db, project)
+    recent = [item for item in recent_records(db, project.id) if item.status == "ready" and item.request.get("instruction")][:10]
+    facts = db.scalars(select(CreationRecord.result["user_fact"].as_string())
+                      .where(CreationRecord.project_id == project.id, CreationRecord.status == "ready",
+                             CreationRecord.result["user_fact"].as_string().is_not(None))
+                      .order_by(CreationRecord.created_at.desc()).limit(30)).all()
+    context = build_context(db, project, sorted(data.product_ids))
+    context["recent_conversation"] += [{"user": item.request["instruction"], "director": (item.result or {}).get("message", "")}
+                                       for item in reversed(recent)]
+    context.update(idea=session.idea, brief=session.brief, instruction=data.instruction, facts=list(reversed(facts)),
+                   script=source.result if source else None,
+                   recent_creation=[{"kind": item.kind, "instruction": item.request["instruction"]} for item in reversed(recent)])
+    previous_turn = db.scalar(select(CreationRecord).where(CreationRecord.project_id == project.id,
+                              CreationRecord.status == "ready", CreationRecord.result["script_conversation"].as_string().is_not(None))
+                              .order_by(CreationRecord.created_at.desc(), CreationRecord.id.desc()).limit(1))
+    previous_state = dict(previous_turn.result["script_conversation"]) if previous_turn else {}
+    if previous_turn and previous_turn.created_by != user_id:
+        previous_state.pop("pending", None)
+        previous_state.pop("offer", None)
+    context["script_conversation"] = previous_state
+    context["has_script"] = bool(artifacts["script"] and artifacts["script"].result.get("segments"))
+    return context, artifacts, version, source.id if source else None
+
+
+def select_operation(data, kind, context, artifacts, version, source_id):
+    previous = artifacts[kind]
+    if kind != "script" and source_id is None and (kind != "storyboard" or not version or data.mode != "director"):
+        raise HTTPException(409, "请先确认剧本，再生成这份成果")
+    selected = kind == data.kind
+    if selected and data.source_script_id and data.source_script_id != source_id:
+        raise HTTPException(409, "剧本版本已变更，请选择当前分镜或文字稿")
+    if selected and data.base_artifact_id and (not previous or previous.id != data.base_artifact_id):
+        raise HTTPException(409, "成果已更新，请打开最新版本后继续修改")
+    baseline = previous.result if previous else None
+    if not baseline and kind == "storyboard" and version and data.mode == "director":
+        baseline = {"shots": version.shots}
+    shot_id = data.shot_id if selected else None
+    if kind == "storyboard" and data.mode == "director" and baseline:
+        shot_id, question = requested_shot(data.instruction, baseline["shots"], shot_id)
+        if question:
+            raise HTTPException(422, question)
+    if shot_id and (kind != "storyboard" or not baseline or
+                    (data.mode != "director" and not data.base_artifact_id) or
+                    all(shot["id"] != shot_id for shot in baseline["shots"])):
+        raise HTTPException(422, "请先从当前分镜选择要修改的镜头")
+    field = data.field if selected else None
+    if field and (kind != "text" or previous is None):
+        raise HTTPException(422, "请先生成文字稿，再选择要改写的区块")
+    if kind == "script" and not (context["idea"] or data.instruction or previous):
+        raise HTTPException(422, "请输入你想创作的内容")
+    segment_index = data.segment_index if selected else None
+    if segment_index is not None and (kind != "script" or not data.base_artifact_id or not baseline or
+                                      segment_index >= len(baseline.get("segments", []))):
+        raise HTTPException(422, "请先从当前剧本选择要修改的段落")
+    return dict(context, previous=baseline, field=field, shot_id=shot_id, segment_index=segment_index)
+
+
+def model_result(model, provider, data, context, artifacts, version, source_id):
+    kind = data.kind
+    spoken = None
+    script_state = None
+    if data.mode == "director":
+        targets = {key: str(value.id) for key, value in artifacts.items() if value and not value.result.get("question")}
+        prior = context.get("script_conversation", {})
+        summary = dict(context, target_kind=kind, available=list(targets), active_segment=data.segment_index,
+                       waiting_for=prior.get("pending", {}).get("waiting"), active_shot=data.shot_id,
+                       storyboard_available=bool(version))
+        decision = decide(provider, model, summary)
+        spoken = decision.message
+        script_state, request, question = script_conversation(decision, context, data)
+        paused = decision.script_turn == "pause" or bool(STOP_WRITING.search(data.instruction))
+        if paused and decision.action == "draft":
+            decision.action = "reply"
+            spoken = "好，先聊拍法。你现在最想弄清的是开场、画面，还是想让观众记住什么？"
+        if data.segment_index is not None:
+            if decision.action == "draft" and not ASKS_ADVICE.search(data.instruction):
+                decision.kind = "script"
+            else:
+                decision.action = "reply"
+        elif question:
+            return "conversation", {"message": question, "spoken": question, "action": "reply", "script_conversation": script_state}, None
+        elif request:
+            decision.action, decision.kind = "draft", "script"
+            brief = dict(context["brief"])
+            if script_state["fresh_topic"]:
+                brief = {"constraints": brief.get("constraints", "")}
+            context = dict(context, instruction=request, brief={**brief, **script_state["basis"]},
+                           idea=script_state["basis"]["subject"], script_ready=True)
+        elif decision.action == "draft" and (decision.kind or kind) == "script":
+            decision.action = "reply"
+            subject = script_state["basis"].get("subject")
+            spoken = f"你想先聊{subject}的拍法，还是要我写一版剧本？" if subject else "这条片主要想拍什么？"
+        if not request and decision.action == "draft" and ASKS_ADVICE.search(data.instruction) and not re.search(r"然后.{0,5}(写|改|生成)", data.instruction):
+            decision.action = "reply"
+            spoken = "我会用一个主体特写开场，再留一点现场声。你想先看画面节奏，还是先定开头这两秒？"
+        if decision.action != "draft":
+            result = {"message": spoken, "spoken": spoken, "action": decision.action, "script_conversation": script_state}
+            if script_state.get("offer"):
+                result["offer_script"] = True
+                result["spoken"] = (spoken + " 要我按这个方向写一版剧本吗？")[:800]
+            if decision.action == "remember":
+                result["user_fact"] = data.instruction
+            if decision.action == "open":
+                target = decision.kind or kind
+                if target in targets:
+                    result["artifact_id"] = targets[target]
+                elif target == "storyboard" and version:
+                    result["stage"] = "editor"
+                else:
+                    result["message"] = result["spoken"] = "这里还没有这份成果。你想让我先起一份草稿吗？"
+            if decision.action == "production":
+                if version:
+                    result["stage"] = "production"
+                else:
+                    result["message"] = result["spoken"] = "先确认一版分镜，制作时才能选镜头。"
+            return "conversation", result, None
+        kind = decision.kind or kind
+    try:
+        operation = select_operation(data, kind, context, artifacts, version, source_id)
+    except HTTPException as error:
+        if data.mode != "director":
+            raise
+        return "conversation", {"message": error.detail, "spoken": error.detail, "action": "reply"}, None
+    answer = generate_output(provider, model, kind, operation)
+    if operation["segment_index"] is not None:
+        index = operation["segment_index"]
+        old = operation["previous"]["segments"][index]
+        total = sum(segment["duration"] for segment in operation["previous"]["segments"]) - old["duration"] + answer.duration
+        if total > 120:
+            raise ValueError("修改后总时长超过 120 秒")
+        if answer.model_dump() == old:
+            message = "这段已经符合你的要求，可以继续看下一段。"
+            return "conversation", {"message": message, "spoken": message, "action": "reply",
+                                    "script_conversation": script_state or {}}, None
+        name = old["label"] or f"第 {index + 1} 段"
+        message = f"{name}的改法在下面，可以和原稿对照。"
+        return "conversation", {"message": message, "spoken": message, "action": "reply",
+                                "script_suggestion": {"artifact_id": str(data.base_artifact_id), "index": index,
+                                                      "segment": answer.model_dump()},
+                                "script_conversation": script_state or {}}, None
+    if kind == "script" and context.get("script_ready") and answer.question:
+        raise ValueError("已准备起稿的响应缺少剧本")
+    if operation["shot_id"]:
+        answer = apply_target_shot(answer, operation["previous"], operation["shot_id"])
+    result = {**answer.model_dump(mode="json", exclude_none=True), "mock": provider.kind == "mock"}
+    if kind == "storyboard" and not operation["shot_id"]:
+        avoid_repeated_voiceover(result["shots"])
+    if operation["field"]:
+        for field in ("voiceover", "subtitles", "title", "caption"):
+            if field != operation["field"]:
+                result[field] = operation["previous"][field]
+    if spoken:
+        result["spoken"] = result.get("question") or result["message"][:220]
+        if operation["shot_id"]:
+            result["shot_id"] = operation["shot_id"]
+    if script_state is not None:
+        result["script_conversation"] = script_state
+    if data.mode == "director" and kind == "script" and result.get("segments"):
+        result["open_artifact"] = bool(re.search(r"打开|展开|给我看", context["instruction"]))
+    return kind, result, source_id if kind != "script" else None
+
+
+@router.post("/projects/{project_id}/creation/generate")
+def generate(project_id: UUID, data: Generate, user: CurrentUser, db: Db, director: bool = False):
+    user_id = user.id
+    project, role = project_access(db, project_id, user_id, CREATORS, lock=True)
+    arguments = arguments_for(data)
     existing = get_record(db, project_id, data.request_key)
     if existing:
-        if existing.created_by != user_id or existing.kind != data.kind or existing.request != arguments:
+        if existing.created_by != user_id or existing.request.get("requested_kind", existing.kind) != data.kind or existing.request != arguments:
             raise HTTPException(409, "此请求标识已用于另一个创作操作")
-        return creation_view(db, project, role)
+        return creation_view(db, project, role, director or data.mode == "director")
     require_revision(project, data.expected_revision)
     if any(record_view(item)["status"] == "generating" for item in recent_records(db, project_id)):
         raise HTTPException(409, "已有创作请求正在处理，请稍等片刻")
+    if data.retry_of:
+        failed = get_record(db, project_id, data.retry_of)
+        if not failed or record_view(failed)["status"] not in {"failed", "expired"}:
+            raise HTTPException(409, "这份任务当前无法重试")
+        original_kind = failed.request.get("requested_kind", failed.kind)
+        if original_kind != data.kind or failed.request.get("instruction", "") != data.instruction:
+            raise HTTPException(409, "重试内容和原请求不一致，请发起新请求")
     session = ensure_session(db, project_id, user_id)
-    source = get_record(db, project_id, session.confirmed_script_id)
-    if data.kind != "script" and source is None:
-        raise HTTPException(409, "请先确认剧本")
-    source_id = source.id if source and data.kind != "script" else None
-    previous = latest_artifact(db, project_id, data.kind, source_id)
-    if data.source_script_id and data.source_script_id != source_id:
-        raise HTTPException(409, "剧本版本已变更，请选择当前分镜或文字稿")
-    if data.base_artifact_id and (not previous or previous.id != data.base_artifact_id):
-        raise HTTPException(409, "成果已更新，请打开最新版本后继续修改")
-    if data.shot_id and (data.kind != "storyboard" or not data.base_artifact_id or not previous or
-                         all(shot["id"] != data.shot_id for shot in previous.result["shots"])):
-        raise HTTPException(422, "请先从当前分镜选择要修改的镜头")
-    if data.field and (data.kind != "text" or previous is None):
-        raise HTTPException(422, "请先生成文字稿，再选择要改写的区块")
-    if data.kind == "script" and not (session.idea or data.instruction or previous):
-        raise HTTPException(422, "请输入你想创作的内容")
-    context = build_context(db, project, sorted(data.product_ids))
-    recent = [{"kind": item.kind, "instruction": item.request["instruction"]} for item in recent_records(db, project_id)
-              if item.status == "ready" and item.request.get("instruction")][:6]
-    context.update(idea=session.idea, brief=session.brief, instruction=data.instruction, field=data.field,
-                   previous=previous.result if previous else None, script=source.result if source else None,
-                   shot_id=data.shot_id, recent_creation=list(reversed(recent)))
-    candidates = route_models(db, CHAT)
+    if data.mode == "generate":
+        select_operation(data, data.kind, *generation_context(db, project, session, data, user_id))
+    elif not data.instruction:
+        raise HTTPException(422, "请先输入想和导演聊的内容")
+    route_models(db, CHAT)
     limit("creation-generate", str(user_id), 15, 60)
     reserve_usage(db, project.workspace_id, user_id, role)
-    record_id, base_revision = data.request_key, project.revision
-    db.add(CreationRecord(project_id=project_id, id=record_id, created_by=user_id, kind=data.kind, status="generating",
-                          expected_revision=base_revision, source_script_id=source_id, request=arguments))
-    db.flush()
-    db.expunge_all()
+    db.add(CreationRecord(project_id=project_id, id=data.request_key, created_by=user_id, kind=data.kind, status="generating",
+                          expected_revision=project.revision, source_script_id=data.source_script_id, request=arguments))
     db.commit()
+    if not data.defer:
+        finish_generation(db, project_id, data.request_key)
+        project, role = project_access(db, project_id, user_id)
+    return creation_view(db, project, role, director or data.mode == "director")
 
-    result = None
+
+def finish_generation(db, project_id, record_id):
+    record = get_record(db, project_id, record_id)
+    if record is None or record.status != "generating":
+        return
+    user_id, base_revision = record.created_by, record.expected_revision
+    project, _ = project_access(db, project_id, user_id, CREATORS)
+    if generation_expired(record) or project.revision != base_revision:
+        record.status = "expired" if generation_expired(record) else "stale"
+        db.commit()
+        return
+    arguments = dict(record.request)
+    kind = arguments.pop("requested_kind", record.kind)
+    data = Generate(**arguments, kind=kind, request_key=record_id, expected_revision=base_revision)
+    session = db.get(CreationSession, project_id)
+    payload = generation_context(db, project, session, data, user_id)
+    candidates = route_models(db, CHAT)
+    db.expunge_all()
+    db.rollback()
+
+    result, source_id = None, None
     for model, provider in candidates:
-        started = monotonic()
-        try:
-            answer = generate_output(provider, model, data.kind, context)
-            if data.shot_id:
-                answer = apply_target_shot(answer, context["previous"], data.shot_id)
-        except (ProviderError, ValueError, HTTPException) as error:
-            cause = error.__cause__ or error
-            upstream_status = cause.response.status_code if isinstance(cause, httpx.HTTPStatusError) else None
-            log.info("creation attempt failed kind=%s record_id=%s model_id=%s reason=%s upstream_status=%s",
-                     data.kind, record_id, model.id, type(cause).__name__, upstream_status)
-            observe(CHAT, model.id, started, succeeded=False)
-            continue
-        observe(CHAT, model.id, started, succeeded=True, result=answer)
-        result = {**answer.model_dump(mode="json", exclude_none=True), "mock": provider.kind == "mock"}
-        break
-    if result and data.field:
-        previous_result = context["previous"]
-        for field in ("voiceover", "subtitles", "title", "caption"):
-            if field != data.field:
-                result[field] = previous_result[field]
+        for attempt in range(2):
+            started = monotonic()
+            try:
+                kind, result, source_id = model_result(model, provider, data, *payload)
+            except (ProviderError, ValueError, HTTPException) as error:
+                cause = error.__cause__ or error
+                status = cause.response.status_code if isinstance(cause, httpx.HTTPStatusError) else None
+                log.info("creation attempt failed kind=%s record_id=%s model_id=%s reason=%s upstream_status=%s",
+                         data.kind, record_id, model.id, type(cause).__name__, status)
+                observe(CHAT, model.id, started, succeeded=False)
+                if attempt or not isinstance(cause, ValueError):
+                    break
+                continue
+            observe(CHAT, model.id, started, succeeded=True, result=result)
+            break
+        if result is not None:
+            break
 
-    project, role = project_access(db, project_id, user_id, CREATORS, lock=True)
+    project, _ = project_access(db, project_id, user_id, CREATORS, lock=True)
     record = get_record(db, project_id, record_id)
     session = db.get(CreationSession, project_id)
+    record.kind, record.source_script_id = kind, source_id
     if generation_expired(record):
         record.status = "expired"
     elif result is None:
         record.status = "failed"
     elif project.revision != base_revision:
         record.status, record.result = "stale", result
+    elif kind == "conversation":
+        record.status, record.result = "ready", result
+        project.updated_at = now()
     else:
         project.revision += 1
         record.status = "ready"
         record.result = {**result, "version": project.revision}
-        if data.kind == "script":
+        if kind == "script":
             if "constraints" in session.brief:
                 record.result = {**record.result, "brief": {
                     **result["brief"], "constraints": session.brief["constraints"],
                 }}
-            session.brief = record.result["brief"]
+            if data.mode == "generate" and not result.get("question"):
+                session.brief = record.result["brief"]
             if not session.idea and data.instruction:
                 session.idea = data.instruction
     db.commit()
-    return creation_view(db, project, role)
 
 
 @router.put("/projects/{project_id}/creation/artifacts/{artifact_id}")
-def revise(project_id: UUID, artifact_id: UUID, data: Revise, user: CurrentUser, db: Db):
+def revise(project_id: UUID, artifact_id: UUID, data: Revise, user: CurrentUser, db: Db, director: bool = False):
     project, role = project_access(db, project_id, user.id, EDITORS, lock=True)
     arguments = data.model_dump(mode="json", exclude={"expected_revision", "request_key"})
     if data.shot_prompts is None:
         arguments.pop("shot_prompts")
+    if data.segment_index is None:
+        arguments.pop("segment_index")
     arguments["artifact_id"] = str(artifact_id)
     existing = get_record(db, project_id, data.request_key)
     if existing:
         if existing.created_by != user.id or existing.request != arguments:
             raise HTTPException(409, "此请求标识已用于另一个编辑操作")
-        return creation_view(db, project, role)
+        return creation_view(db, project, role, director)
     require_revision(project, data.expected_revision)
     original = get_record(db, project_id, artifact_id)
     if not original or original.status != "ready":
@@ -444,7 +709,21 @@ def revise(project_id: UUID, artifact_id: UUID, data: Revise, user: CurrentUser,
     if original.kind == "script" and data.segments is not None and data.text is None:
         if not data.segments or sum(item.duration for item in data.segments) > 120:
             raise HTTPException(422, "剧本须有正文，总时长不超过 120 秒")
-        result = {**original.result, "question": "", "options": [], "segments": [item.model_dump() for item in data.segments]}
+        segments = [item.model_dump() for item in data.segments]
+        if data.segment_index is not None:
+            baseline = original.result.get("segments", [])
+            index = data.segment_index
+            if not baseline or len(baseline) != len(segments) or index >= len(segments):
+                raise HTTPException(409, "剧本段落已有变化，请打开当前稿")
+            if latest_artifact(db, project_id, "script").id != artifact_id:
+                raise HTTPException(409, "剧本已有新版，请打开当前稿")
+            segments = [segment if position != index else segments[index] for position, segment in enumerate(baseline)]
+            if sum(segment["duration"] for segment in segments) > 120:
+                raise HTTPException(422, "剧本总时长不能超过 120 秒")
+        result = {key: value for key, value in original.result.items() if key not in {"script_conversation", "open_artifact"}}
+        result.update(question="", options=[], segments=segments)
+        if data.segment_index is not None:
+            result["message"] = f"第 {data.segment_index + 1} 段已更新。"
     elif original.kind == "text" and data.text is not None and data.segments is None:
         result = {**original.result, **data.text.model_dump()}
     elif original.kind == "storyboard" and data.shot_prompts is not None:
@@ -464,18 +743,18 @@ def revise(project_id: UUID, artifact_id: UUID, data: Revise, user: CurrentUser,
                           status="ready", expected_revision=data.expected_revision, source_script_id=original.source_script_id,
                           request=arguments, result={**result, "version": project.revision}))
     db.commit()
-    return creation_view(db, project, role)
+    return creation_view(db, project, role, director)
 
 
 @router.post("/projects/{project_id}/creation/artifacts/{artifact_id}/confirm")
-def confirm(project_id: UUID, artifact_id: UUID, data: Confirm, user: CurrentUser, db: Db):
+def confirm(project_id: UUID, artifact_id: UUID, data: Confirm, user: CurrentUser, db: Db, director: bool = False):
     project, role = project_access(db, project_id, user.id, EDITORS, lock=True)
     session = db.get(CreationSession, project_id)
     artifact = get_record(db, project_id, artifact_id)
     if not session or not artifact or artifact.status != "ready":
         raise HTTPException(404, "没有可以确认的成果")
     if artifact_id in (session.confirmed_script_id, session.confirmed_storyboard_id):
-        return creation_view(db, project, role)
+        return creation_view(db, project, role, director)
     require_revision(project, data.expected_revision)
     if artifact.kind == "script" and artifact.result.get("segments"):
         session.confirmed_script_id = artifact.id
@@ -484,9 +763,9 @@ def confirm(project_id: UUID, artifact_id: UUID, data: Confirm, user: CurrentUse
         project.revision += 1
         append_version(db, project, artifact.result["shots"], "创作台确认分镜")
         db.commit()
-        return creation_view(db, project, role)
+        return creation_view(db, project, role, director)
     else:
         raise HTTPException(409, "请先确认该分镜对应的剧本")
     project.revision += 1
     db.commit()
-    return creation_view(db, project, role)
+    return creation_view(db, project, role, director)

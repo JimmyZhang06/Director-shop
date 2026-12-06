@@ -17,7 +17,7 @@ export function mountShell(root) {
           ${brandLogo}
         </button>
 
-        <button id="btnMobileTools" type="button" class="mobile-tools-trigger floating-pill lg:hidden" aria-label="快捷工具" aria-controls="floatingBubbleDock" aria-expanded="false">
+        <button id="btnMobileTools" type="button" class="mobile-tools-trigger floating-pill lg:hidden" aria-label="快捷工具与账号" aria-controls="floatingBubbleDock" aria-expanded="false">
           ${brandLogo}<span class="mobile-tools-chevron" aria-hidden="true"></span>
         </button>
 
@@ -28,11 +28,8 @@ export function mountShell(root) {
           <button type="button" data-stage="production" class="stage-btn rounded-full transition-colors">看成片</button>
         </nav>
 
-        <div class="header-actions flex shrink-0 items-center">
-          <a id="btnAdmin" href="/admin" class="floating-pill text-ink-primary" aria-label="管理后台" title="管理后台" hidden>
-            <i data-lucide="settings" class="h-[18px] w-[18px] lg:hidden" aria-hidden="true"></i>
-            <span class="hidden lg:inline">管理后台</span>
-          </a>
+        <div class="header-actions hidden shrink-0 items-center lg:flex">
+          <a id="btnAdmin" href="/admin" class="floating-pill text-ink-primary" hidden>管理后台</a>
           <a id="btnAccount" href="/login" class="floating-pill inline-flex text-ink-primary">登录</a>
         </div>
       </header>

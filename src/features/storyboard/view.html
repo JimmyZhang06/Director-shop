@@ -25,14 +25,15 @@
     </aside>
 
     <div id="editorPanes" class="editor-panes flex-1 min-h-0">
-      <section class="editor-pane editor-chat min-w-0 flex flex-col" aria-label="导演对话">
+      <section class="editor-pane editor-chat min-w-0 flex flex-col" aria-label="导演对话" tabindex="-1">
       <div class="flex items-center justify-between px-2 lg:hidden">
         <h2 class="text-sm font-medium">导演对话</h2>
         <button type="button" data-editor-pane="1" class="editor-quiet-button">返回预览</button>
       </div>
       <div id="copilotStream" class="flex-1 min-h-0 overflow-y-auto py-3 px-1 space-y-4"></div>
 
-      <div class="shrink-0 py-2 space-y-2.5">
+      <div class="editor-chat-composer shrink-0 py-2 space-y-2.5">
+        <p id="copilotTarget" class="px-2 text-xs text-ink-muted" hidden></p>
         <div class="copilot-shortcuts flex flex-wrap gap-1.5">
           <button data-copilot-cmd="把这一镜的话改得更温柔自然" class="copilot-chip text-[11px] px-2.5 py-1 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 text-ink-secondary hover:text-ink-primary transition-colors">语气更温柔</button>
           <button data-copilot-cmd="精简这一镜口播，留多一点呼吸感" class="copilot-chip text-[11px] px-2.5 py-1 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 text-ink-secondary hover:text-ink-primary transition-colors">更精简留白</button>
@@ -52,8 +53,8 @@
       </section>
       <div class="editor-editing">
         <div id="editorDesktopHeading" class="hidden lg:block"></div>
-      <section id="editorPreview" class="editor-pane editor-preview min-w-0" aria-label="分镜预览"></section>
-      <section class="editor-pane editor-parameters min-w-0 overflow-y-auto" aria-label="调整参数">
+      <section id="editorPreview" class="editor-pane editor-preview min-w-0" aria-label="分镜预览" tabindex="-1"></section>
+      <section class="editor-pane editor-parameters min-w-0 overflow-y-auto" aria-label="调整参数" tabindex="-1">
         <div class="flex justify-end lg:hidden">
           <button type="button" data-editor-pane="1" class="editor-quiet-button">返回预览</button>
         </div>

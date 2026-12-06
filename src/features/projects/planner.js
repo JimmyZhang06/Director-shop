@@ -78,6 +78,7 @@ export function initPlanner({ refreshProject, saved }) {
   let ready = false;
   let busy = false;
   let draftRequest;
+  let lifetime;
 
   function updateControls() {
     for (const control of [...brief.elements, ...form.elements]) control.disabled = busy || !ready;
@@ -112,28 +113,45 @@ export function initPlanner({ refreshProject, saved }) {
 
   async function act(action) {
     if (busy) return;
+    const {signal} = lifetime;
+    const current = project;
+    const active = () => !signal.aborted && project === current && state.cloudProject?.id === current.id;
     busy = true;
     updateControls();
     status.textContent = '处理中…';
     try {
-      status.textContent = await action() ?? '';
+      const message = await action(active, signal);
+      if (active()) status.textContent = message ?? '';
     } catch (error) {
-      status.textContent = error.message;
+      if (active()) status.textContent = error.message;
     } finally {
-      busy = false;
-      updateControls();
+      if (!signal.aborted) {
+        busy = false;
+        updateControls();
+      }
     }
   }
 
-  find('[data-close]').addEventListener('click', () => dialog.close());
+  function close() {
+    if (!dialog.open) return;
+    lifetime.abort();
+    busy = false;
+    dialog.close();
+  }
+  find('[data-close]').addEventListener('click', close);
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    close();
+  });
   brief.addEventListener('submit', event => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(brief));
-    act(async () => {
+    act(async (active, signal) => {
       values.avoid = values.avoid.split('\n').map(line => line.trim()).filter(Boolean);
       const updated = await api(path() + '/brief', {
-        method: 'PUT', body: { ...values, expected_revision: project.revision },
+        method: 'PUT', signal, body: { ...values, expected_revision: project.revision },
       });
+      if (!active()) return;
       project.revision = updated.revision;
       draftRequest = null;
       return '简报已保存。';
@@ -144,46 +162,53 @@ export function initPlanner({ refreshProject, saved }) {
     const ids = [...form.elements.products.selectedOptions].map(option => option.value);
     const references = [...form.elements.references.selectedOptions].map(option => option.value);
     const text = form.elements.text.value.trim();
-    act(async () => {
+    act(async (active, signal) => {
       if (ids.length > 4 || references.length > 3) throw new Error('最多选择 4 项商品和 3 条参考片。');
       if (!saved() || project !== state.cloudProject) throw new Error('请先保存并重新打开当前分镜。');
       const signature = JSON.stringify([project.revision, text, ids, references]);
       if (draftRequest?.signature !== signature) draftRequest = { signature, key: crypto.randomUUID() };
-      render(await api(runPath(), { method: 'POST', timeout: 90000, body: {
+      const next = await api(runPath(), { method: 'POST', signal, timeout: 90000, body: {
         text, product_ids: ids, reference_ids: references, expected_revision: project.revision, request_key: draftRequest.key,
-      } }));
+      } });
+      if (!active()) return;
+      render(next);
       if (run.status !== 'planning') draftRequest = null;
       return run.status === 'awaiting_confirmation' ? '请检查修改内容后确认。' : '';
     });
   });
-  confirm.addEventListener('click', () => act(async () => {
+  confirm.addEventListener('click', () => act(async (active, signal) => {
     if (!saved()) throw new Error('请先保存当前分镜，再确认方案。');
-    await api(`${runPath()}/${run.id}/confirm`, { method: 'POST' });
-    await refreshProject(project.id);
+    await api(`${runPath()}/${run.id}/confirm`, { method: 'POST', signal });
+    if (!active()) return;
+    await refreshProject(project.id, signal);
+    if (!active()) return;
     project = state.cloudProject;
     render(null);
     return '已保存导演分镜。';
   }));
-  cancel.addEventListener('click', () => act(async () => {
-    await api(`${runPath()}/${run.id}/cancel`, { method: 'POST' });
+  cancel.addEventListener('click', () => act(async (active, signal) => {
+    await api(`${runPath()}/${run.id}/cancel`, { method: 'POST', signal });
+    if (!active()) return;
     render(null);
     draftRequest = null;
     return '方案已撤销。';
   }));
 
-  return () => {
+  function open() {
     if (busy || dialog.open) return;
     project = state.cloudProject;
+    lifetime = new AbortController();
     draftRequest = null;
     ready = false;
     form.reset();
     render(null);
     dialog.showModal();
-    act(async () => {
+    act(async (active, signal) => {
       const [details, products, references, runs] = await Promise.all([
-        api(path() + '/brief'), api(`/workspaces/${project.workspace_id}/products`),
-        api(`/workspaces/${project.workspace_id}/references`), api(runPath()),
+        api(path() + '/brief', {signal}), api(`/workspaces/${project.workspace_id}/products`, {signal}),
+        api(`/workspaces/${project.workspace_id}/references`, {signal}), api(runPath(), {signal}),
       ]);
+      if (!active()) return;
       if (details.revision !== project.revision) throw new Error('项目已更新，请重新打开云端项目。');
       for (const name of ['goal', 'platform', 'tone', 'avoid']) {
         const value = details.brief[name];
@@ -198,5 +223,6 @@ export function initPlanner({ refreshProject, saved }) {
       ready = true;
       return latest?.status === 'planning' ? '方案处理中，可稍后重新打开查看。' : '';
     });
-  };
+  }
+  return {open, close};
 }

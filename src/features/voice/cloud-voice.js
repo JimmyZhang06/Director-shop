@@ -1,16 +1,17 @@
 import './cloud-voice.css';
 import { brandLogo } from '../../app/appearance.js';
 import { state } from '../../app/state.js';
+import { editorState } from '../storyboard/state.js';
 import { api } from '../../services/api-client.js';
 import { hasSavedStoryboard, sendCloudChat } from '../projects/cloud.js';
-import { sendCreationMessage } from '../creation/flow.js';
+import { sendCreationMessage } from '../creation/operations.js';
 import { renderIcons } from '../../shared/icons.js';
 import { startLiveCall } from './live-call.js';
 
 function spokenReply(record) {
   if (record?.status !== 'ready') return '';
   const result = record.result;
-  return result?.question || result?.message || result?.voiceover || '';
+  return result?.spoken || result?.question || result?.message || result?.voiceover || '';
 }
 
 async function waitForReply(flow, key, signal) {
@@ -21,7 +22,7 @@ async function waitForReply(flow, key, signal) {
     if ((!record && !flow.generation?.checkUntil) || Date.now() >= deadline) {
       throw new Error('这次回复仍在处理中，可在项目对话中查看。');
     }
-    await new Promise(resolve => setTimeout(resolve, 400));
+    await new Promise(resolve => setTimeout(resolve, 250));
   }
 }
 
@@ -44,6 +45,8 @@ export function initCloudVoice(renderAll) {
         <div class="cloud-voice-presence">
           <div class="voice-glow" aria-hidden="true"><div class="voice-glow-core"></div></div>
           <p role="status" class="cloud-voice-status"></p>
+          <p data-heard class="cloud-voice-caption" hidden></p>
+          <button type="button" data-correct class="cloud-voice-quiet floating-pill" hidden>更正转写</button>
           <p data-reply class="cloud-voice-caption" aria-live="polite" hidden></p>
           <button type="button" data-retry class="cloud-voice-quiet floating-pill" hidden>重新连接</button>
           <button type="button" data-play class="cloud-voice-quiet floating-pill" hidden>播放回复</button>
@@ -84,6 +87,8 @@ export function initCloudVoice(renderAll) {
   const input = form.elements.text;
   const status = find('[role=status]');
   const reply = find('[data-reply]');
+  const heard = find('[data-heard]');
+  const correct = find('[data-correct]');
   const recordButton = find('[data-record]');
   const submit = find('[type=submit]');
   const mute = find('[data-mute]');
@@ -101,6 +106,7 @@ export function initCloudVoice(renderAll) {
   let flow;
   let projectId;
   let dictation;
+  let transcript = '';
 
   function refresh() {
     const recording = recorder?.state === 'recording';
@@ -115,8 +121,10 @@ export function initCloudVoice(renderAll) {
     status.textContent = message;
     dialog.toggleAttribute('data-recording', phase === 'recording');
     retry.hidden = dictation || phase !== 'error';
-    play.hidden = phase !== 'blocked';
+    play.hidden = !['blocked', 'paused'].includes(phase);
+    play.textContent = phase === 'paused' ? '继续通话' : '播放回复';
     interrupt.disabled = phase !== 'speaking';
+    correct.hidden = !transcript || ['connecting', 'thinking', 'recording'].includes(phase);
     refresh();
   }
 
@@ -138,16 +146,18 @@ export function initCloudVoice(renderAll) {
     });
   }
 
-  async function respond(text, signal) {
+  async function respond(text, signal, channel = 'text') {
     const activeFlow = flow;
     const currentProject = activeFlow ? state.creationFlow?.project : state.cloudProject;
     if (currentProject?.id !== projectId) throw new Error('项目已切换，请重新打开语音。');
-    if (activeFlow ? document.getElementById('chatInput').disabled : !hasSavedStoryboard()) {
+    if (activeFlow ? (activeFlow.busy || activeFlow.generation?.checkUntil ||
+                      activeFlow.project.records.some(item => item.status === 'generating')) : !hasSavedStoryboard()) {
       throw new Error(activeFlow ? '请等待当前操作完成，或切换到最新版本。' : '请先保存当前云端分镜。');
     }
     let response;
     if (activeFlow) {
-      let record = await sendCreationMessage(text, renderAll);
+      let record = await sendCreationMessage(text, renderAll, {channel,
+        shotId: state.stage === 'editor' && activeFlow.project.director_chat ? editorState.activeShotId : undefined});
       if (signal.aborted) return;
       if (activeFlow.error) throw new Error(activeFlow.error);
       const key = record?.id || activeFlow.generation?.key;
@@ -184,6 +194,12 @@ export function initCloudVoice(renderAll) {
         }),
         onStatus: setStatus,
         onMute: setMuted,
+        enablePreroll: Boolean(flow?.project?.director_chat),
+        onTranscript(text) {
+          transcript = text;
+          heard.textContent = '你说 · ' + text;
+          heard.hidden = false;
+        },
       });
     } catch (error) {
       setStatus('error', error.message);
@@ -249,7 +265,8 @@ export function initCloudVoice(renderAll) {
     }
   });
 
-  function close() {
+  function close(restoreFocus = true) {
+    if (!dialog.open) return;
     session += 1;
     lifetime?.abort();
     busy = false;
@@ -259,6 +276,7 @@ export function initCloudVoice(renderAll) {
     recorder?.stream.getTracks().forEach(track => track.stop());
     recorder = null;
     dialog.close();
+    if (restoreFocus && trigger?.isConnected) trigger.focus({preventScroll: true});
     theme?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--sky-bottom-color').trim());
   }
 
@@ -300,16 +318,23 @@ export function initCloudVoice(renderAll) {
     setTyping(opening);
     if (opening) input.focus();
   });
-  find('[data-close]').addEventListener('click', close);
-  find('[data-hangup]').addEventListener('click', close);
+  correct.addEventListener('click', () => {
+    if (!transcript) return;
+    setTyping(true);
+    input.value = transcript;
+    input.focus();
+    refresh();
+  });
+  find('[data-close]').addEventListener('click', () => close());
+  find('[data-hangup]').addEventListener('click', () => close());
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
     close();
   });
-  window.addEventListener('pagehide', () => { if (dialog.open) close(); });
-
-  return (quickDictation = false) => {
+  let trigger;
+  function open(quickDictation = false, opener) {
     if (dialog.open) return;
+    trigger = opener;
     lifetime = new AbortController();
     flow = state.creationFlow && !state.creationFlow.example ? state.creationFlow : null;
     const project = flow ? flow.project : state.cloudProject;
@@ -321,6 +346,9 @@ export function initCloudVoice(renderAll) {
     submit.textContent = dictation ? '填入聊天输入框' : '发送给导演';
     reply.textContent = '';
     reply.hidden = true;
+    heard.textContent = '';
+    heard.hidden = true;
+    transcript = '';
     form.reset();
     setMuted(false);
     setTyping(Boolean(projectId && dictation));
@@ -329,5 +357,6 @@ export function initCloudVoice(renderAll) {
     dialog.showModal();
     theme?.setAttribute('content', '#cbdfff');
     if (projectId && !dictation) connectCall();
-  };
+  }
+  return {open, close};
 }

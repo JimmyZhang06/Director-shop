@@ -1,0 +1,119 @@
+.voice-overlay {
+  background: radial-gradient(ellipse at 50% 38%, #f8fcff, #e7f2ff 55%, #cbdfff);
+}
+
+.voice-glow {
+  position: relative;
+  width: clamp(8.75rem, 33dvh, 14rem);
+  aspect-ratio: 1;
+  isolation: isolate;
+  transition: opacity 0.35s ease, filter 0.35s ease;
+}
+
+.voice-glow::before {
+  content: "";
+  position: absolute;
+  inset: -28%;
+  background: radial-gradient(circle, rgba(112, 176, 255, 0.38), rgba(122, 158, 255, 0.13) 46%, transparent 71%);
+  filter: blur(12px);
+  animation: voice-breathe 5.5s ease-in-out infinite alternate;
+}
+
+.voice-glow-core {
+  position: absolute;
+  inset: 0;
+  --voice-edge: radial-gradient(circle, #000 20%, rgba(0, 0, 0, 0.92) 36%, rgba(0, 0, 0, 0.48) 54%, transparent 70%);
+  -webkit-mask-image: var(--voice-edge);
+  mask-image: var(--voice-edge);
+  background:
+    radial-gradient(circle at 34% 26%, #effcff, rgba(185, 230, 255, 0.94) 24%, transparent 52%),
+    radial-gradient(circle at 63% 76%, #5a69dc, transparent 56%),
+    linear-gradient(140deg, #b5e7ff, #5b9af0 65%, #7377dc);
+  animation: voice-breathe 5.5s ease-in-out infinite alternate;
+}
+
+.voice-glow-core::after {
+  content: "";
+  position: absolute;
+  inset: -15%;
+  background: radial-gradient(ellipse at 58% 52%, rgba(196, 250, 255, 0.88), transparent 52%);
+  filter: blur(11px);
+  animation: voice-light-drift 6.5s ease-in-out infinite alternate;
+}
+
+.voice-overlay[data-voice-status="thinking"] .voice-glow-core::after {
+  animation-duration: 3.5s;
+}
+
+.voice-overlay[data-voice-status="speaking"] .voice-glow::before,
+.voice-overlay[data-voice-status="speaking"] .voice-glow-core {
+  animation-duration: 2.3s;
+}
+
+.voice-overlay[data-voice-muted] .voice-glow {
+  opacity: 0.46;
+  filter: saturate(0.55);
+}
+
+.voice-overlay[data-voice-muted] .voice-glow::before,
+.voice-overlay[data-voice-muted] .voice-glow-core,
+.voice-overlay[data-voice-muted] .voice-glow-core::after {
+  animation-play-state: paused;
+}
+
+.voice-secondary-action,
+.voice-finish {
+  min-height: 2.75rem;
+  white-space: nowrap;
+}
+
+.voice-secondary-action {
+  color: #405473;
+  transition: background-color 0.2s ease;
+}
+
+#btnVoiceMute {
+  min-width: 2.75rem;
+}
+
+.voice-secondary-action:hover,
+#btnVoiceMute[aria-pressed="true"] {
+  background: rgba(48, 81, 134, 0.12);
+  color: #1e365a;
+}
+
+@keyframes voice-breathe {
+  from { transform: scale(0.93); }
+  to { transform: scale(1.05); }
+}
+
+@keyframes voice-light-drift {
+  from { opacity: 0.55; transform: translate(-12%, -8%); }
+  to { opacity: 0.93; transform: translate(12%, 8%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-glow::before,
+  .voice-glow-core,
+  .voice-glow-core::after {
+    animation: none;
+  }
+}
+
+.voice-overlay {
+  padding-top: max(1rem, env(safe-area-inset-top));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+@media (min-width: 1024px) {
+  .voice-overlay {
+    padding-top: 3rem;
+    padding-bottom: 3rem;
+  }
+}
+
+@media (max-width: 479px) {
+  #voiceControlsBar button {
+    padding-inline: 0.75rem;
+  }
+}

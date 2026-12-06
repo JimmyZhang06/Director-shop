@@ -1,4 +1,8 @@
-.projects-history-page { min-height: 100dvh; }
+.projects-history-page {
+  min-height: 100dvh;
+  padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px);
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
 .projects-history-page [hidden] { display: none !important; }
 .projects-history-page :focus-visible { outline: 2px solid #6687b7; outline-offset: 3px; }
 .projects-history-nav, .projects-history-main {
@@ -36,6 +40,7 @@
 .projects-list a:hover { background: #f7fbffb3; border-radius: 12px; }
 .projects-item-summary { display: grid; gap: 2px; min-width: 0; }
 .projects-item-summary strong { overflow-wrap: anywhere; font-weight: 600; }
+.projects-item-progress { line-height: 1.45; }
 .projects-list :is(time, a span) { color: #435065; font-size: 13px; }
 .projects-list a span { flex-shrink: 0; }
 .projects-remove { min-height: 44px; flex-shrink: 0; padding-inline: 10px; color: #923f35; font-size: 14px; }
@@ -48,3 +53,18 @@
 .projects-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .projects-history-page dialog { overflow-wrap: anywhere; }
 .projects-retry { margin-top: 10px; }
+
+.projects-examples {margin:20px 0 16px;}
+.projects-examples h2 {font-size:.875rem; font-weight:650; margin-bottom:8px; color:#505c6e;}
+.projects-example-card {display:grid; grid-template-columns:56px minmax(0,1fr) auto; align-items:center; gap:13px; min-height:96px; padding:12px; border:1px solid #80532e36; border-radius:18px; background:linear-gradient(115deg,#fff4e2cc,#fff9);}
+.projects-example-card:hover {border-color:#80532e82; background:#fff8eeeb;}
+.projects-example-card img {width:56px; height:70px; object-fit:cover; border-radius:8px;}
+.projects-example-card strong,.projects-example-card span {display:block;}
+.projects-example-card strong {font-size:1.05rem; margin-bottom:3px; font-weight:700;}
+.projects-example-card span {font-size:.8rem; color:#514033;}
+.projects-example-action {white-space:nowrap;}
+@media(max-width:420px) {
+  .projects-example-card {grid-template-columns:45px minmax(0,1fr); gap:9px;}
+  .projects-example-card img {width:45px; grid-row:span 2;}
+  .projects-example-action {grid-column:2;}
+}

@@ -24,7 +24,9 @@ const board = {id: boardId, kind: 'storyboard', status: 'ready', source_script_i
   result: {version: 3, message: '分镜', shots: initialShots}};
 const types = {'.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.png':'image/png', '.jpg':'image/jpeg'};
 
-async function assertChatFits(page, scrollToEnd = false) {
+async function assertChatFits(page, scrollToEnd = false, safeBottom = 0) {
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('chatScroll')).paddingBottom ===
+    `${document.querySelector('.chat-composer').offsetHeight}px`);
   const layout = await page.evaluate(scrollToEnd => {
     const chat = document.getElementById('chatScroll');
     const mobile = matchMedia('(max-width: 1023px)').matches;
@@ -32,19 +34,37 @@ async function assertChatFits(page, scrollToEnd = false) {
     if (scrollToEnd) chat.scrollTop = chat.scrollHeight;
     const content = chat.getBoundingClientRect();
     const footer = composer.getBoundingClientRect();
-    const last = document.querySelector('#chatStream > :last-child').getBoundingClientRect();
+    const messages = document.querySelectorAll(
+      '#chatStream:not(.inline-creation) > :last-child, #chatStream.inline-creation > :not([hidden]) > :last-child',
+    );
+    const last = messages[messages.length - 1].getBoundingClientRect();
     const viewport = window.visualViewport;
     const viewportTop = viewport?.offsetTop ?? 0;
     const viewportBottom = viewportTop + (viewport?.height ?? innerHeight);
-    const shellTop = document.querySelector('.app-shell').getBoundingClientRect().top;
+    const shell = document.querySelector('.app-shell');
+    const pill = composer.querySelector('.composer-pill');
+    const {paddingTop, paddingBottom} = getComputedStyle(pill);
+    const footerStyle = getComputedStyle(composer);
+    const controls = [...pill.querySelectorAll('button, textarea')].filter(control => control.getClientRects().length);
     return {contentBottom: content.bottom, composerTop: footer.top, composerBottom: footer.bottom,
-      lastTop: last.top, lastBottom: last.bottom, contentTop: content.top, shellTop, viewportTop, viewportBottom, mobile};
+      lastTop: last.top, lastBottom: last.bottom, contentTop: content.top, shellTop: shell.getBoundingClientRect().top,
+      viewportTop, viewportBottom, mobile, keyboard: shell.hasAttribute('data-keyboard'),
+      pillBottom: pill.getBoundingClientRect().bottom, paddingTop, paddingBottom,
+      footerBackground: footerStyle.backgroundImage, footerPointerEvents: footerStyle.pointerEvents,
+      controlsBottom: Math.max(...controls.map(control => control.getBoundingClientRect().bottom))};
   }, scrollToEnd);
-  assert.ok(layout.contentBottom <= layout.composerTop + 1, 'Composer must have its own space');
+  assert.ok(layout.contentBottom > layout.composerTop, 'The composer should float above the scrolling area');
+  assert.equal(layout.footerBackground, 'none');
+  assert.equal(layout.footerPointerEvents, 'none', 'The transparent margins must allow scrolling');
   if (!layout.mobile) assert.ok(Math.abs(layout.shellTop - layout.viewportTop) <= 1);
   assert.ok(Math.abs(layout.composerBottom - layout.viewportBottom) <= 1, 'Composer must meet the visible viewport bottom');
+  const gap = layout.mobile ? (layout.keyboard ? 8 : Math.max(10, safeBottom)) : 16;
+  assert.ok(Math.abs(layout.viewportBottom - layout.pillBottom - gap) <= 1, 'Composer pill must sit at the intended bottom offset');
+  assert.equal(layout.paddingBottom, layout.paddingTop, 'The safe area must not stretch the composer pill');
+  assert.ok(layout.controlsBottom <= layout.viewportBottom - (layout.keyboard ? 0 : safeBottom) + 1,
+    'All composer controls must clear the home indicator or keyboard');
   assert.ok(layout.lastTop >= Math.max(layout.contentTop, layout.viewportTop) - 1 &&
-    layout.lastBottom <= layout.contentBottom + 1,
+    layout.lastBottom <= layout.composerTop + 1,
     'The final controls must be fully visible at the end of the scroll');
 }
 
@@ -85,7 +105,7 @@ async function assertProductionScrolls(page) {
   await page.getByRole('button', {name: '参数', exact: true}).click();
   await page.waitForFunction(() => {
     const panes = document.getElementById('editorPanes');
-    return Math.abs(panes.scrollLeft - 2 * panes.clientWidth) <= 2;
+    return panes.dataset.activePane === '2' && Math.abs(panes.scrollLeft - 2 * panes.clientWidth) <= 2;
   });
   const editorScroll = await page.locator('.editor-parameters').evaluate(element => {
     document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight;
@@ -214,6 +234,8 @@ async function check(browser, width) {
     const composer = page.getByRole('textbox', {name: '导演聊天输入'});
     await assertChatFits(page, true);
     if (width < 1024) {
+      const devtools = await page.context().newCDPSession(page);
+      await devtools.send('Emulation.setSafeAreaInsetsOverride', {insets: {bottom: 34}});
       // Browser controls can resize the viewport with no focused input.
       const updateViewport = async (height, top, event) => {
         await page.evaluate(({height, top, event}) => {
@@ -229,14 +251,14 @@ async function check(browser, width) {
         }, {height, top});
       };
       await updateViewport(780, 0, 'resize');
-      await assertChatFits(page, true);
+      await assertChatFits(page, true, 34);
       assert.equal(await page.evaluate(() =>
         document.documentElement.style.getPropertyValue('--sky-paint-height')), '780px');
       await composer.focus();
       await updateViewport(510, 0, 'resize');
       await page.locator('.app-shell[data-keyboard]').waitFor();
       await updateViewport(510, 72, 'scroll');
-      await assertChatFits(page);
+      await assertChatFits(page, false, 34);
       const stream = page.locator('#chatScroll');
       const streamBox = await stream.boundingBox();
       const end = await stream.evaluate(element => element.scrollTop);
@@ -270,7 +292,9 @@ async function check(browser, width) {
         'Opening the keyboard must not repaint the bottom edge against a shorter viewport');
       await updateViewport(780, 0, 'resize');
       await page.locator('.app-shell[data-keyboard]').waitFor({state: 'detached'});
-      await assertChatFits(page, true);
+      await assertChatFits(page, true, 34);
+      await devtools.send('Emulation.setSafeAreaInsetsOverride', {insets: {bottom: 0}});
+      await devtools.detach();
       await page.evaluate(() => {
         delete window.visualViewport.height;
         delete window.visualViewport.offsetTop;
@@ -289,6 +313,11 @@ async function check(browser, width) {
     await button('编辑第 2 镜提示词').click();
     const imagePrompt = page.getByRole('textbox', {name: '关键帧提示词', exact: true});
     await imagePrompt.fill('我还没保存的第二镜提示词');
+    if (!deployed) {
+      await page.reload();
+      await imagePrompt.waitFor();
+      assert.equal(await imagePrompt.inputValue(), '我还没保存的第二镜提示词');
+    }
     await button('保存提示词草稿').click();
     await page.getByText('云端已有更新。', {exact: false}).waitFor();
     assert.equal(await imagePrompt.inputValue(), '我还没保存的第二镜提示词');

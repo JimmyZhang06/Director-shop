@@ -530,6 +530,10 @@ API 前缀为 /api/v1。完整请求与响应结构可在启动服务后通过 /
 
 ## 验证与测试
 
+前端浏览器回归使用构建产物和模拟 API，可独立于后端运行。执行 `npm ci` 后，设置 `PLAYWRIGHT_CORE_PATH` 和 `CHROME_PATH` 指向已安装的 Playwright Core 和 Chromium；也可以在本地安装 `playwright-core` 并运行 `npx playwright-core install chromium`。接着执行 `npm run test:browser`。
+
+`DIRECTOR_REFERENCE_FIXTURE` 可指定一个浏览器可播放的短视频，用于验证参考片上传、抽帧和选帧。设置 `DIRECTOR_VERIFY_SCREENSHOTS` 可保存 320、390、1023 和 1024 px 的参考片页面截图。
+
 在本地开发服务启动后执行：
 
 ~~~bash

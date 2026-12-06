@@ -16,6 +16,7 @@ const transcript = '给周末新品拍一条短片';
 const spokenQuestion = '你希望这条短片拍多长？';
 
 async function assertHeaderFits(page) {
+  await page.locator('.app-header button img').evaluateAll(images => Promise.all(images.map(image => image.decode())));
   const geometry = await page.locator('.app-header').evaluate(header => {
     const controls = [...header.querySelectorAll('button, a')].filter(element => element.offsetWidth);
     const rectangles = controls.map(element => element.getBoundingClientRect());
@@ -59,8 +60,10 @@ async function check(browser, width) {
     };
     const createAnalyser = AudioContext.prototype.createAnalyser;
     AudioContext.prototype.createAnalyser = function () {
+      window.testVoiceContext = this;
       const analyser = createAnalyser.call(this);
-      analyser.getFloatTimeDomainData = buffer => buffer.fill(window.testVoiceLevel || 0);
+      analyser.getFloatTimeDomainData = buffer => buffer.fill(
+        window.testVoicePulses?.length ? window.testVoicePulses.shift() : window.testVoiceLevel || 0);
       return analyser;
     };
   });
@@ -69,6 +72,9 @@ async function check(browser, width) {
   let signedIn = false;
   let loginAttempts = 0;
   let voiceReplies = 0;
+  let transcriptions = 0;
+  let failTranscription = false;
+  let failSynthesis = false;
   let sessionInterruptions = 1;
   let outlookSender = null;
   let smtpSettings = {configured: false, source: 'environment', host: '', port: 587, sender: '', username: null, password_set: false};
@@ -149,6 +155,11 @@ async function check(browser, width) {
       }
       if (pathname.endsWith('/speech/transcriptions')) {
         if (!request.url().endsWith('project_id=' + created.id) || !request.postDataBuffer()?.length) return send({}, 400);
+        transcriptions++;
+        if (failTranscription) {
+          failTranscription = false;
+          return send({error: {message: '语音识别暂不可用'}}, 502);
+        }
         return send({text: transcript, mock: false});
       }
       if (pathname.endsWith('/creation/generate')) {
@@ -162,6 +173,10 @@ async function check(browser, width) {
       if (pathname.endsWith('/speech/synthesis')) {
         const data = request.postDataJSON();
         if (data.project_id !== created.id || data.text !== spokenQuestion) return send({}, 400);
+        if (failSynthesis) {
+          failSynthesis = false;
+          return send({error: {message: '语音播报暂不可用'}}, 502);
+        }
         voiceReplies++;
         const wav = Buffer.alloc(44 + 64000);
         wav.write('RIFF');
@@ -203,6 +218,18 @@ async function check(browser, width) {
     await page.goto(origin + '/');
     await page.locator('.app-header img:visible').waitFor();
     await assertHeaderFits(page);
+    if (width < 1024) {
+      const tools = page.getByRole('button', {name: '快捷工具与账号'});
+      assert.ok(await page.locator('#btnAccount').isHidden());
+      await tools.click();
+      const signIn = page.locator('#floatingBubbleDock').getByRole('link', {name: '登录', exact: true});
+      assert.ok(await signIn.evaluate(link => link === document.activeElement));
+      await signIn.click();
+      await page.getByRole('heading', {name: '登录', exact: true}).waitFor();
+      await page.getByRole('link', {name: '返回工作台'}).click();
+      await page.waitForURL(origin + '/');
+      assert.ok(await tools.evaluate(button => button === document.activeElement));
+    }
     const voice = page.getByRole('dialog', {name: '语音导演'});
     await page.getByRole('textbox', {name: '导演聊天输入'}).focus();
     await page.locator('#btnOpenVoice').click();
@@ -290,17 +317,50 @@ async function check(browser, width) {
       getComputedStyle(element, '::backdrop').backgroundColor,
     ]);
     assert.deepEqual(backdrop, ['rgb(203, 223, 255)', 'rgb(203, 223, 255)']);
-    const saySomething = async () => {
-      await page.evaluate(() => { window.testVoiceLevel = 0.2; });
+    const setAudioLevel = level => page.evaluate(value => { window.testVoiceLevel = value; }, level);
+    const speak = async () => {
+      await voice.locator('[role=status]').waitFor();
+      await page.waitForFunction(() => document.querySelector('dialog.cloud-voice').dataset.voiceStatus === 'listening');
+      await setAudioLevel(0.2);
       await voice.getByText('正在听你说', {exact: true}).waitFor();
-      await page.waitForTimeout(250);
-      await page.evaluate(() => { window.testVoiceLevel = 0; });
+      await page.waitForTimeout(320);
+      await setAudioLevel(0);
+    };
+    const saySomething = async () => {
+      await speak();
       await voice.getByText('导演正在说话', {exact: true}).waitFor();
     };
+    const beforeNoise = transcriptions;
+    await page.waitForTimeout(950);
+    assert.equal(transcriptions, beforeNoise, 'Silence must not call speech recognition');
+    await page.evaluate(() => { window.testVoicePulses = [0.2, ...Array(8).fill(0), 0.2]; });
+    await voice.getByText('正在听你说', {exact: true}).waitFor();
+    await voice.getByText('正在聆听', {exact: true}).waitFor();
+    assert.equal(transcriptions, beforeNoise, 'Brief noises separated by silence must not be sent');
     await saySomething();
+    const beforePlayback = transcriptions;
+    await setAudioLevel(0.2);
+    await page.waitForTimeout(550);
+    await setAudioLevel(0);
+    assert.equal(await voice.getByText('导演正在说话', {exact: true}).count(), 1);
+    assert.equal(transcriptions, beforePlayback, 'Playback echo must not trigger an upload');
+    await voice.getByText('正在聆听', {exact: true}).waitFor();
+
+    failTranscription = true;
+    await speak();
+    await voice.getByText('语音识别暂不可用', {exact: true}).waitFor();
+    assert.equal(await page.evaluate(() => window.testVoiceTrack.readyState), 'live');
+    failSynthesis = true;
+    await speak();
+    await voice.getByText('语音播报暂不可用', {exact: true}).waitFor();
     await voice.getByText(spokenQuestion, {exact: true}).waitFor();
+    assert.equal(await page.evaluate(() => window.testVoiceTrack.readyState), 'live');
+
+    await page.evaluate(() => window.testVoiceContext.suspend());
+    await voice.getByRole('button', {name: '继续通话'}).click();
     await voice.getByText('正在聆听', {exact: true}).waitFor();
     await saySomething();
+    await voice.getByText(spokenQuestion, {exact: true}).waitFor();
     await saySomething();
     assert.equal(voiceReplies, 3);
     await voice.getByRole('button', {name: '打断', exact: true}).click();
@@ -308,6 +368,11 @@ async function check(browser, width) {
     await voice.getByRole('button', {name: '静音', exact: true}).click();
     await voice.getByText('麦克风已静音', {exact: true}).waitFor();
     assert.equal(await page.evaluate(() => window.testVoiceTrack.enabled), false);
+    const beforeMute = transcriptions;
+    await setAudioLevel(0.2);
+    await page.waitForTimeout(950);
+    await setAudioLevel(0);
+    assert.equal(transcriptions, beforeMute, 'A muted microphone must not upload audio');
     await voice.getByRole('button', {name: '文字', exact: true}).click();
     await voiceInput.fill(transcript);
     if (width < 1024) {
@@ -342,7 +407,17 @@ async function check(browser, width) {
     await page.getByRole('textbox', {name: '显示名称'}).fill('小店主');
     await page.getByRole('button', {name: '保存名称'}).click();
     await page.getByText('名称已保存。').waitFor();
-    assert.equal(await page.getByRole('link', {name: '管理后台'}).count(), 0);
+    const profileAdmin = page.getByRole('link', {name: '管理后台', exact: true});
+    assert.equal(await profileAdmin.count(), width < 1024 ? 1 : 0);
+    if (width < 1024) {
+      assert.equal(await profileAdmin.getAttribute('href'), '/admin');
+      identity.platform_role = null;
+      await page.reload();
+      await page.getByRole('heading', {name: '我的账号'}).waitFor();
+      assert.equal(await profileAdmin.count(), 0);
+      assert.ok(await page.locator('[data-account-admin]').isHidden());
+      identity.platform_role = user.platform_role;
+    }
     assert.equal(await page.getByRole('button', {name: '商家与商品'}).count(), 0);
     await page.reload();
     await page.getByRole('heading', {name: '我的账号'}).waitFor();
@@ -364,17 +439,27 @@ async function check(browser, width) {
     assert.equal(await page.getByRole('textbox', {name: '店铺名称'}).inputValue(), '花间咖啡');
     assert.equal(await page.getByText('历史作品与参考片', {exact: true}).count(), 0);
     await page.goto(origin + '/');
-    await page.getByRole('link', {name: '管理后台'}).waitFor();
     await assertHeaderFits(page);
     if (width < 1024) {
       await page.setViewportSize({width: 320, height: 568});
       await assertHeaderFits(page);
-      const tools = page.getByRole('button', {name: '快捷工具'});
+      const tools = page.getByRole('button', {name: '快捷工具与账号'});
+      const dock = page.locator('#floatingBubbleDock');
+      assert.equal(await profileAdmin.count(), 0);
       await tools.click();
-      await page.locator('#floatingBubbleDock').waitFor();
+      await dock.getByRole('link', {name: '我的账号', exact: true}).waitFor();
+      assert.equal(await dock.getByRole('link', {name: '管理后台'}).count(), 0);
       await tools.press('Escape');
-      await page.locator('#floatingBubbleDock').waitFor({state: 'hidden'});
+      await dock.waitFor({state: 'hidden'});
+      await tools.click();
+      await dock.getByRole('link', {name: '我的账号', exact: true}).click();
+      await page.getByRole('heading', {name: '我的账号'}).waitFor();
+      await profileAdmin.click();
+      await page.waitForURL(origin + '/admin');
       await page.setViewportSize({width, height: 850});
+    } else {
+      await page.locator('.app-header').getByRole('link', {name: '管理后台'}).waitFor();
+      assert.ok(await page.locator('#btnMobileAccount').isHidden());
     }
     await page.goto(origin + '/admin/email');
     await page.getByRole('button', {name: '连接 Outlook', exact: true}).waitFor();

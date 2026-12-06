@@ -4,7 +4,6 @@ const inputStyle = 'tool-input bg-white/85 text-sm';
 const fileInputStyle = 'media-file-input w-full min-w-0 text-sm';
 const buttonStyle = 'floating-pill px-4 py-2 text-sm';
 let database;
-let activeUrls = [];
 
 function openDatabase() {
   database ??= new Promise((resolve, reject) => {
@@ -33,49 +32,42 @@ const savedRecords = () => accessRecords('readonly', store => store.getAll());
 const saveRecord = record => accessRecords('readwrite', store => store.put(record));
 const removeRecord = id => accessRecords('readwrite', store => store.delete(id));
 
-export function releaseMediaPreviews() {
-  activeUrls.forEach(url => URL.revokeObjectURL(url));
-  activeUrls = [];
-}
-
-function mediaUrl(file) {
-  const url = URL.createObjectURL(file);
-  activeUrls.push(url);
-  return url;
-}
-
 function validMedia(file, kind) {
   if (file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(file.name)) return 'video';
   if (kind === 'library' && (file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name))) return 'image';
   throw new Error('请选择此页面支持的图片或视频文件。');
 }
 
-function waitForVideo(video, event, action) {
+function waitForVideo(video, event, action, signal) {
   return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
     const timeout = setTimeout(() => finish(new Error('读取视频超时。请尝试浏览器可播放的 MP4。')), 8000);
     function finish(error) {
       clearTimeout(timeout);
       video.removeEventListener(event, success);
       video.removeEventListener('error', failure);
+      signal.removeEventListener('abort', abort);
       if (error) reject(error);
       else resolve();
     }
     function success() { finish(); }
     function failure() { finish(new Error('浏览器无法读取此视频格式。请尝试 H.264 MP4。')); }
+    function abort() { finish(signal.reason); }
     video.addEventListener(event, success);
     video.addEventListener('error', failure);
+    signal.addEventListener('abort', abort, {once: true});
     action();
   });
 }
 
-async function sampleFrames(file) {
+async function sampleFrames(file, signal) {
   const url = URL.createObjectURL(file);
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
   try {
-    await waitForVideo(video, 'loadeddata', () => { video.src = url; });
+    await waitForVideo(video, 'loadeddata', () => { video.src = url; }, signal);
     if (!Number.isFinite(video.duration) || !video.videoWidth) throw new Error('无法读取视频时长或画面。');
     const canvas = document.createElement('canvas');
     const scale = Math.min(1, 480 / Math.max(video.videoWidth, video.videoHeight));
@@ -86,7 +78,7 @@ async function sampleFrames(file) {
     for (const ratio of [0.08, 0.35, 0.62, 0.88]) {
       const time = video.duration * ratio;
       if (Math.abs(video.currentTime - time) > 0.005) {
-        await waitForVideo(video, 'seeked', () => { video.currentTime = time; });
+        await waitForVideo(video, 'seeked', () => { video.currentTime = time; }, signal);
       }
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
       frames.push({ time, image: canvas.toDataURL('image/jpeg', 0.78) });
@@ -94,6 +86,7 @@ async function sampleFrames(file) {
     return frames;
   } finally {
     video.removeAttribute('src');
+    video.load();
     URL.revokeObjectURL(url);
   }
 }
@@ -107,7 +100,7 @@ function readImage(file) {
   });
 }
 
-export function mountMediaLibrary(host, kind, applyImage, isCurrent) {
+export function mountMediaLibrary(host, kind, applyImage) {
   const reference = kind === 'reference';
   host.innerHTML = `
     <label class="block space-y-2 text-sm font-medium">
@@ -122,11 +115,27 @@ export function mountMediaLibrary(host, kind, applyImage, isCurrent) {
   const status = host.querySelector('[role="status"]');
   const items = host.querySelector('[data-media-items]');
   let records = [];
+  const lifetime = new AbortController();
+  const {signal} = lifetime;
+  const urls = new Set();
+  const isCurrent = () => !signal.aborted && host.isConnected;
+
+  function releasePreviews() {
+    items.querySelectorAll('video').forEach(video => video.pause());
+    urls.forEach(url => URL.revokeObjectURL(url));
+    urls.clear();
+  }
+
+  function mediaUrl(file) {
+    const url = URL.createObjectURL(file);
+    urls.add(url);
+    return url;
+  }
 
   async function refresh() {
     const all = await savedRecords();
     if (!isCurrent()) return;
-    releaseMediaPreviews();
+    releasePreviews();
     records = all.filter(record => record.kind === kind).reverse();
     items.innerHTML = records.map((record, i) => `
       <article class="min-w-0 space-y-3 rounded-2xl bg-white/75 p-3">
@@ -160,8 +169,9 @@ export function mountMediaLibrary(host, kind, applyImage, isCurrent) {
         const type = validMedia(file, kind);
         const record = { id: `media-${Date.now()}-${Math.random().toString(36).slice(2)}`, kind, type, name: file.name, file };
         if (reference) {
-          try { record.frames = await sampleFrames(file); }
+          try { record.frames = await sampleFrames(file, signal); }
           catch (error) { messages.push(`${file.name} 已保存，但未提取画面：${error.message}`); }
+          if (signal.aborted) return;
         }
         await saveRecord(record);
         added++;
@@ -196,6 +206,10 @@ export function mountMediaLibrary(host, kind, applyImage, isCurrent) {
     }
   });
   refresh().catch(() => { if (isCurrent()) status.textContent = '当前浏览器无法打开本地素材库。'; });
+  return () => {
+    lifetime.abort();
+    releasePreviews();
+  };
 }
 
 function parseRetention(text) {

@@ -1,11 +1,22 @@
+import { productionState } from './state.js';
+import { editorState } from '../storyboard/state.js';
+import './production.css';
 import { state } from '../../app/state.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
 import { getTotalDuration, getEstimatedCost, formatTime, getShotRanges } from '../storyboard/model.js';
-import { toggleAmbientSound } from './audio.js';
+import { playGearTick, toggleAmbientSound } from './audio.js';
 import { exportPackage } from './export.js';
 import { initGearScrubber, renderGearTicks, updateMonitor } from './timeline.js';
 import { openCloudVideos } from './cloud-video.js';
 import { renderIcons } from '../../shared/icons.js';
+import { goToStage } from '../../app/router.js';
+
+let runInterval;
+let finishTimer;
+let originalProgress;
+let playbackTimer;
+let monitorFrame;
+let confirmTrigger;
 
 export function renderProduction() {
   const ranges = getShotRanges();
@@ -19,11 +30,11 @@ export function renderProduction() {
     awaiting_review: '✓ 成片已合成，等待审片',
     approved: '✓ 已审核通过，可导出'
   };
-  document.getElementById('prodStatusLabel').textContent = statusMap[state.production.status] || '就绪';
+  document.getElementById('prodStatusLabel').textContent = statusMap[productionState.status] || '就绪';
 
   const mainBtn = document.getElementById('btnStartOrApprove');
-  if (state.production.status === 'awaiting_review') mainBtn.textContent = '审核通过并锁定成片';
-  else if (state.production.status === 'approved') mainBtn.textContent = '✓ 已锁定成片（可重新生成）';
+  if (productionState.status === 'awaiting_review') mainBtn.textContent = '审核通过并锁定成片';
+  else if (productionState.status === 'approved') mainBtn.textContent = '✓ 已锁定成片（可重新生成）';
   else mainBtn.textContent = '确认并开始生成视频';
 
   if (state.cloudProject) {
@@ -57,14 +68,14 @@ export function renderProduction() {
     el.addEventListener('click', e => {
       if (e.target.dataset.retryShot) return;
       const r = ranges.find(x => x.id === el.dataset.prodJump);
-      if (r) { state.production.currentTime = r.start + 0.05; updateMonitor(); }
+      if (r) { productionState.currentTime = r.start + 0.05; updateMonitor(); }
     });
   });
 
   list.querySelectorAll('[data-retry-shot]').forEach(btn => {
     btn.addEventListener('click', e => {
       e.stopPropagation();
-      const s = state.shots.find(x => x.id === btn.dataset.retryShot);
+      const s = editorState.shots.find(x => x.id === btn.dataset.retryShot);
       if (!s) return;
       const tmp = s.image; s.image = s.altImage; s.altImage = tmp;
       renderProduction();
@@ -73,7 +84,7 @@ export function renderProduction() {
   });
 
   // QC Checklist
-  const qcOk = state.production.qcPassed;
+  const qcOk = productionState.qcPassed;
   const qcBadge = document.getElementById('qcBadge');
   qcBadge.textContent = qcOk ? '自动质检通过' : '待运行';
   qcBadge.className = `text-[10px] font-mono px-2.5 py-0.5 rounded-full ${qcOk ? 'bg-warm-sage/15 text-warm-sage' : 'bg-ink-primary/5 text-ink-secondary'}`;
@@ -82,7 +93,7 @@ export function renderProduction() {
     { label: '无黑屏 / 丢帧', ok: qcOk, txt: qcOk ? '通过' : '待检' },
     { label: '音画与字幕同步', ok: qcOk, txt: qcOk ? '通过' : '待检' },
     { label: '9:16 画幅时长', ok: qcOk, txt: qcOk ? `${totalDur}s` : '待检' },
-    { label: '店面细节一致', ok: state.production.status === 'approved', txt: state.production.status === 'approved' ? '已复核' : '待复核' }
+    { label: '店面细节一致', ok: productionState.status === 'approved', txt: productionState.status === 'approved' ? '已复核' : '待复核' }
   ];
   document.getElementById('qcList').innerHTML = qcItems.map(q => `
     <div class="bg-white/70 rounded-xl px-2.5 py-2 border border-ink-primary/6 flex items-center justify-between gap-1.5">
@@ -104,7 +115,7 @@ export function renderProduction() {
 
   track.querySelectorAll('[data-scrub]').forEach(b => {
     b.addEventListener('click', () => {
-      state.production.currentTime = parseFloat(b.dataset.scrub) + 0.05;
+      productionState.currentTime = parseFloat(b.dataset.scrub) + 0.05;
       playGearTick(true);
       updateMonitor();
     });
@@ -112,52 +123,69 @@ export function renderProduction() {
 
   renderGearTicks(totalDur, ranges);
   updateMonitor();
-  requestAnimationFrame(() => updateMonitor());
+  cancelAnimationFrame(monitorFrame);
+  monitorFrame = requestAnimationFrame(updateMonitor);
 }
 
 function startProductionRun(renderAll) {
-  state.stage = 'production';
-  state.production.status = 'running';
-  state.production.qcPassed = false;
+  cancelProductionRun();
+  goToStage('production');
+  productionState.status = 'running';
+  productionState.qcPassed = false;
   stopPlayback();
-  state.budgetUsed = Math.min(100, state.budgetUsed + getEstimatedCost());
-  state.shots.forEach(s => { s.status = 'planned'; s.progress = 0; });
+  productionState.budgetUsed = Math.min(100, productionState.budgetUsed + getEstimatedCost());
+  originalProgress = editorState.shots.map(shot => ({shot, status: shot.status, progress: shot.progress}));
+  editorState.shots.forEach(s => { s.status = 'planned'; s.progress = 0; });
   renderAll();
 
   const ov = document.getElementById('monitorGenOverlay');
   ov.classList.remove('hidden');
 
   let idx = 0;
-  clearInterval(state.production.prodTimer);
-  state.production.prodTimer = setInterval(() => {
-    if (idx >= state.shots.length) {
-      clearInterval(state.production.prodTimer);
+  runInterval = setInterval(() => {
+    if (idx >= editorState.shots.length) {
+      clearInterval(runInterval);
       document.getElementById('monitorGenTitle').textContent = 'EDL 合成与自动质检 (QC)...';
       document.getElementById('monitorGenSub').textContent = '马上就好';
-      setTimeout(() => {
+      finishTimer = setTimeout(() => {
+        originalProgress = undefined;
         ov.classList.add('hidden');
-        state.production.status = 'awaiting_review';
-        state.production.qcPassed = true;
-        state.production.currentTime = 0;
+        productionState.status = 'awaiting_review';
+        productionState.qcPassed = true;
+        productionState.currentTime = 0;
         renderProduction();
         showToast('短片已生成并通过自动 QC，请审片');
         togglePlayback(true);
       }, 650);
       return;
     }
-    const s = state.shots[idx];
+    const s = editorState.shots[idx];
     s.status = 'processing';
     s.progress = Math.min(100, s.progress + 50);
-    document.getElementById('monitorGenTitle').textContent = `正在生成 ${s.code} (${idx + 1}/${state.shots.length})`;
+    document.getElementById('monitorGenTitle').textContent = `正在生成 ${s.code} (${idx + 1}/${editorState.shots.length})`;
     document.getElementById('monitorGenSub').textContent = `${s.shotSize} · ${s.cameraMotion}`;
     if (s.progress >= 100) { s.status = 'selected'; idx++; }
     renderProduction();
   }, 380);
 }
 
+export function cancelProductionRun() {
+  clearInterval(runInterval);
+  clearTimeout(finishTimer);
+  cancelAnimationFrame(monitorFrame);
+  if (originalProgress) {
+    for (const {shot, status, progress} of originalProgress) Object.assign(shot, {status, progress});
+    originalProgress = undefined;
+    productionState.status = 'idle';
+    productionState.qcPassed = false;
+  }
+  document.getElementById('monitorGenOverlay')?.classList.add('hidden');
+  closeConfirmation(false);
+}
+
 export function stopPlayback() {
-  state.production.playing = false;
-  clearInterval(state.production.timer);
+  productionState.playing = false;
+  clearInterval(playbackTimer);
   toggleAmbientSound(false);
   const btn = document.getElementById('btnPlayPause');
   if (btn) btn.innerHTML = `<i data-lucide="play" class="w-4 h-4 ml-0.5"></i>`;
@@ -165,21 +193,21 @@ export function stopPlayback() {
 }
 
 function togglePlayback(forcePlay = null) {
-  const play = forcePlay !== null ? forcePlay : !state.production.playing;
+  const play = forcePlay !== null ? forcePlay : !productionState.playing;
   if (!play) { stopPlayback(); updateMonitor(); return; }
   const totalDur = Math.max(1, getTotalDuration());
-  if (state.production.currentTime >= totalDur - 0.1) state.production.currentTime = 0;
-  state.production.playing = true;
-  if (state.production.audioOn) toggleAmbientSound(true);
+  if (productionState.currentTime >= totalDur - 0.1) productionState.currentTime = 0;
+  productionState.playing = true;
+  if (productionState.audioOn) toggleAmbientSound(true);
   const btn = document.getElementById('btnPlayPause');
   if (btn) btn.innerHTML = `<i data-lucide="pause" class="w-4 h-4"></i>`;
   renderIcons();
 
-  clearInterval(state.production.timer);
-  state.production.timer = setInterval(() => {
-    state.production.currentTime += 0.1;
-    if (state.production.currentTime >= totalDur) {
-      state.production.currentTime = totalDur;
+  clearInterval(playbackTimer);
+  playbackTimer = setInterval(() => {
+    productionState.currentTime += 0.1;
+    if (productionState.currentTime >= totalDur) {
+      productionState.currentTime = totalDur;
       stopPlayback();
     }
     updateMonitor();
@@ -191,40 +219,53 @@ export function openConfirmModal() {
     openCloudVideos();
     return;
   }
-  document.getElementById('modalVer').textContent = state.storyboardVersion;
-  document.getElementById('modalStats').textContent = `${state.shots.length} 镜 · 共 ${getTotalDuration()}s`;
+  document.getElementById('modalVer').textContent = editorState.storyboardVersion;
+  document.getElementById('modalStats').textContent = `${editorState.shots.length} 镜 · 共 ${getTotalDuration()}s`;
   document.getElementById('modalCost').textContent = `¥${getEstimatedCost().toFixed(2)}`;
+  confirmTrigger = document.activeElement;
   document.getElementById('confirmModal').classList.remove('hidden');
+  document.getElementById('rightsCheck').focus({preventScroll: true});
+}
+
+function closeConfirmation(restoreFocus = true) {
+  const panel = document.getElementById('confirmModal');
+  if (panel.classList.contains('hidden')) return;
+  panel.classList.add('hidden');
+  if (restoreFocus && confirmTrigger?.isConnected) confirmTrigger.focus({preventScroll: true});
+  confirmTrigger = undefined;
 }
 
 export function initProduction(renderAll) {
   initGearScrubber(stopPlayback);
   document.getElementById('btnPlayPause').addEventListener('click', () => togglePlayback());
-  document.getElementById('btnRestartVideo').addEventListener('click', () => { state.production.currentTime = 0; togglePlayback(true); });
+  document.getElementById('btnRestartVideo').addEventListener('click', () => { productionState.currentTime = 0; togglePlayback(true); });
   document.getElementById('btnToggleAmbientAudio').addEventListener('click', () => {
-    state.production.audioOn = !state.production.audioOn;
-    document.getElementById('ambientAudioLabel').textContent = state.production.audioOn ? '轻音乐开' : '轻音乐关';
-    document.getElementById('ambientAudioIcon').setAttribute('data-lucide', state.production.audioOn ? 'volume-2' : 'volume-x');
-    if (state.production.playing) toggleAmbientSound(state.production.audioOn);
+    productionState.audioOn = !productionState.audioOn;
+    document.getElementById('ambientAudioLabel').textContent = productionState.audioOn ? '轻音乐开' : '轻音乐关';
+    document.getElementById('ambientAudioIcon').setAttribute('data-lucide', productionState.audioOn ? 'volume-2' : 'volume-x');
+    if (productionState.playing) toggleAmbientSound(productionState.audioOn);
     renderIcons();
   });
   document.getElementById('btnStartOrApprove').addEventListener('click', () => {
-    if (state.production.status === 'awaiting_review') {
-      state.production.status = 'approved';
+    if (productionState.status === 'awaiting_review') {
+      productionState.status = 'approved';
       renderProduction();
       showToast('成片已审核通过并记录版本');
     } else {
       openConfirmModal();
     }
   });
-  document.getElementById('btnBackToEdit').addEventListener('click', () => { stopPlayback(); state.stage = 'editor'; renderAll(); });
+  document.getElementById('btnBackToEdit').addEventListener('click', () => goToStage('editor'));
   document.getElementById('btnExportPackage').addEventListener('click', exportPackage);
 
   // Confirm Modal
-  document.getElementById('btnCancelConfirm').addEventListener('click', () => document.getElementById('confirmModal').classList.add('hidden'));
+  document.getElementById('btnCancelConfirm').addEventListener('click', () => closeConfirmation());
+  document.getElementById('confirmModal').addEventListener('keydown', event => {
+    if (event.key === 'Escape') closeConfirmation();
+  });
   document.getElementById('btnRunProduction').addEventListener('click', () => {
     if (!document.getElementById('rightsCheck').checked) { showToast('请先勾选确认项'); return; }
-    document.getElementById('confirmModal').classList.add('hidden');
+    closeConfirmation(false);
     startProductionRun(renderAll);
   });
 }

@@ -1,0 +1,22 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 900
+PlayResY: 1600
+ScaledBorderAndShadow: yes
+WrapStyle: 2
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, Strikeout, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Hook,Noto Sans CJK SC,126,&H00D2EBFB,&H00D2EBFB,&H0021160E,&H8021160E,-1,0,0,0,100,100,-4,0,1,0,0,7,0,0,0,1
+Style: Title,Noto Serif CJK SC,92,&H00D2EBFB,&H00D2EBFB,&H0021160E,&H8021160E,-1,0,0,0,100,100,5,0,1,0,0,7,0,0,0,1
+Style: Label,Noto Sans CJK SC,47,&H009ACCF3,&H009ACCF3,&H0021160E,&H8021160E,-1,0,0,0,100,100,2,0,1,0,0,7,0,0,0,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.08,0:00:01.38,Hook,,0,0,0,,{\pos(452,218)\blur0.28}带走？
+Dialogue: 0,0:00:02.29,0:00:03.63,Title,,0,0,0,,{\pos(63,219)\fs80\fad(70,0)\blur0.24}今天，
+Dialogue: 0,0:00:02.38,0:00:03.63,Title,,0,0,0,,{\pos(63,312)\fs101\fad(100,0)\blur0.24}在这儿喝。
+Dialogue: 0,0:00:02.55,0:00:03.63,Label,,0,0,0,,{\pos(68,444)\fad(120,0)}{\p1}m 0 17 l 36 17 36 20 0 20{\p0}
+Dialogue: 0,0:00:02.55,0:00:03.63,Label,,0,0,0,,{\pos(119,442)\fad(120,0)}点一杯手冲
+Dialogue: 0,0:00:11.00,0:00:12.83,Title,,0,0,0,,{\pos(86,1000)\fs83\fad(250,130)\blur0.27}那就坐一会儿。
+Dialogue: 0,0:00:14.50,0:00:18.00,Title,,0,0,0,,{\pos(71,179)\fs91\fad(330,180)\blur0.24}拾光咖啡小店
+Dialogue: 0,0:00:14.67,0:00:18.00,Label,,0,0,0,,{\pos(76,292)\fad(280,180)}{\p1}m 0 0 l 46 0 46 3 0 3{\p0}
+Dialogue: 0,0:00:14.75,0:00:18.00,Label,,0,0,0,,{\pos(75,326)\fs49\fad(280,180)}推荐：窗边喝一杯手冲

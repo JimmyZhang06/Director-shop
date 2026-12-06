@@ -1,3 +1,4 @@
+import { productionState } from './state.js';
 import { state } from '../../app/state.js';
 import { formatTime, getShotRanges, getTotalDuration } from '../storyboard/model.js';
 import { playGearTick } from './audio.js';
@@ -48,13 +49,13 @@ export function renderGearTicks(totalDur, ranges) {
 export function updateMonitor() {
   const ranges = getShotRanges();
   const totalDur = Math.max(1, getTotalDuration());
-  const t = Math.max(0, Math.min(state.production.currentTime, totalDur));
+  const t = Math.max(0, Math.min(productionState.currentTime, totalDur));
   const cur = ranges.find(r => t >= r.start && t < r.end) || ranges[ranges.length - 1];
   if (!cur) return;
 
   const img = document.getElementById('monitorImg');
   if (img.getAttribute('src') !== cur.image) img.setAttribute('src', cur.image);
-  img.className = `w-full h-full object-cover transition-opacity duration-500 ${state.production.playing ? cur.kbClass : ''}`;
+  img.className = `w-full h-full object-cover transition-opacity duration-500 ${productionState.playing ? cur.kbClass : ''}`;
   document.getElementById('monitorShotBadge').textContent = `${cur.code} · ${cur.cameraMotion}`;
   document.getElementById('monitorSubtitle').textContent = cur.script;
   document.getElementById('prodTimeReadout').textContent = `${formatTime(t)} / ${formatTime(totalDur)}`;
@@ -103,7 +104,7 @@ export function initGearScrubber(stopPlayback) {
   function applyScrubTime(nextRaw) {
     const totalDur = Math.max(1, getTotalDuration());
     const clamped = Math.max(0, Math.min(totalDur, nextRaw));
-    state.production.currentTime = clamped;
+    productionState.currentTime = clamped;
     const notch = Math.floor(clamped * 5);
     const major = Math.floor(clamped);
     if (notch !== lastNotch) {
@@ -117,10 +118,10 @@ export function initGearScrubber(stopPlayback) {
   drum.addEventListener('pointerdown', e => {
     dragging = true;
     startY = e.clientY;
-    startTime = state.production.currentTime;
+    startTime = productionState.currentTime;
     lastNotch = Math.floor(startTime * 5);
     lastMajor = Math.floor(startTime);
-    if (state.production.playing) stopPlayback();
+    if (productionState.playing) stopPlayback();
     housing.classList.add('is-scrubbing');
     try { drum.setPointerCapture(e.pointerId); } catch (err) {}
   });
@@ -142,9 +143,9 @@ export function initGearScrubber(stopPlayback) {
 
   drum.addEventListener('wheel', e => {
     e.preventDefault();
-    if (state.production.playing) stopPlayback();
+    if (productionState.playing) stopPlayback();
     const step = Math.max(-0.6, Math.min(0.6, e.deltaY * 0.005));
-    applyScrubTime(state.production.currentTime + step);
+    applyScrubTime(productionState.currentTime + step);
   }, { passive: false });
 
   window.addEventListener('resize', () => {

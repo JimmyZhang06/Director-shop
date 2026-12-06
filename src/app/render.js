@@ -4,12 +4,14 @@ import { renderChat } from '../features/chat/chat.js';
 import { renderBubbleDockState } from '../features/panels/panels.js';
 import { renderProduction } from '../features/production/production.js';
 import { renderIcons } from '../shared/icons.js';
+import { syncCreationTasks } from '../features/creation/tasks.js';
 
 const mobile = matchMedia('(max-width: 1023px)');
 const pageScroll = new Map();
 let visiblePage;
 
 export function renderAll() {
+  if (document.querySelector('.app-shell').parentElement.hidden) return;
   const page = state.activeBubble || state.stage;
   const changed = page !== visiblePage;
   if (mobile.matches && changed && visiblePage) pageScroll.set(visiblePage, window.scrollY);
@@ -40,7 +42,10 @@ export function renderAll() {
     }`;
   });
 
-  if (!state.activeBubble && state.stage === 'chat') renderChat(renderAll);
+  if (!state.activeBubble && state.stage === 'chat') {
+    renderChat(renderAll);
+  }
+  if (!state.activeBubble) syncCreationTasks(renderAll);
   if (!state.activeBubble && state.stage === 'editor') renderEditor();
   if (!state.activeBubble && state.stage === 'production') renderProduction();
   renderIcons();

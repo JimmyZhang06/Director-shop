@@ -1,37 +1,54 @@
-import { ASSETS } from '../../data/assets.js';
+import { editorState } from './state.js';
 import { state } from '../../app/state.js';
+import { goToStage } from '../../app/router.js';
+import './editor.css';
+import { ASSETS } from '../../data/assets.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
 import { getTotalDuration, formatTime, getShotRanges, pushVersion, renumberShots } from './model.js';
 import { applyDirectorInstruction } from './director.js';
 import { openConfirmModal } from '../production/production.js';
 import { renderIcons } from '../../shared/icons.js';
 import { refreshCloudStoryboardTools } from '../projects/cloud.js';
+import { initEditorPanes } from './pane-navigation.js';
+import { copilotMessages } from '../creation/history.js';
+import { creators, sendCreationMessage } from '../creation/operations.js';
+import { sceneTitle } from '../creation/views.js';
 
 export function renderEditor(flash = false) {
   refreshCloudStoryboardTools();
-  const activeIdx = Math.max(0, state.shots.findIndex(shot => shot.id === state.activeShotId));
-  const shot = state.shots[activeIdx];
+  const activeIdx = Math.max(0, editorState.shots.findIndex(shot => shot.id === editorState.activeShotId));
+  const shot = editorState.shots[activeIdx];
   if (!shot) return;
-  state.activeShotId = shot.id;
-  document.getElementById('editorTotalDur').textContent = `${state.shots.length} 镜 · 共 ${getTotalDuration()}s`;
+  editorState.activeShotId = shot.id;
+  document.getElementById('editorTotalDur').textContent = `${editorState.shots.length} 镜 · 共 ${getTotalDuration()}s`;
 
   const verSel = document.getElementById('versionSelect');
-  verSel.innerHTML = state.versions.map(v => `
-    <option value="${v.version}" ${v.version === state.storyboardVersion ? 'selected' : ''}>${escapeHtml(v.label)}</option>
+  verSel.innerHTML = editorState.versions.map(v => `
+    <option value="${v.version}" ${v.version === editorState.storyboardVersion ? 'selected' : ''}>${escapeHtml(v.label)}</option>
   `).join('');
 
   const list = document.getElementById('editorShotList');
-  list.innerHTML = getShotRanges().map(item => `
+  const ranges = getShotRanges();
+  const seenImages = new Set();
+  const repeatedImages = new Set();
+  for (const {image} of ranges) {
+    if (seenImages.has(image)) repeatedImages.add(image);
+    seenImages.add(image);
+  }
+  list.innerHTML = ranges.map(item => `
     <button type="button" data-pick-shot="${escapeHtml(item.id)}" aria-pressed="${item.id === shot.id}"
       class="editor-shot-chip flex w-full shrink-0 items-center gap-2.5 rounded-2xl p-2 text-left">
-      <img src="${item.image}" alt="" class="h-12 w-9 shrink-0 rounded-lg object-cover" />
+      ${item.image && !repeatedImages.has(item.image) ? `<img src="${item.image}" alt="" class="h-12 w-9 shrink-0 rounded-lg object-cover" />` : ''}
       <span class="min-w-0 flex-1">
         <span class="flex flex-wrap items-center justify-between gap-x-1">
           <span class="text-xs font-medium">${escapeHtml(item.code)}</span>
-          <span data-shot-start class="font-mono text-[10px] text-ink-muted">${formatTime(item.start)}</span>
+          <span data-shot-start class="editor-chip-meta font-mono text-[10px]">${formatTime(item.start)}</span>
         </span>
-        <span data-shot-script class="mt-1 block truncate text-xs text-ink-secondary">${escapeHtml(item.script)}</span>
-        <span data-shot-duration class="mt-0.5 block text-[11px] text-ink-muted">${item.duration}s</span>
+        <span class="mt-1 block truncate text-sm font-medium">${escapeHtml(sceneTitle(item.role) || '未命名镜头')}</span>
+        <span class="editor-chip-meta mt-0.5 flex items-baseline gap-1.5 text-[11px]">
+          <span data-shot-duration class="shrink-0">${item.duration}s</span>
+          <span data-shot-script class="truncate">${escapeHtml(item.script || '无口播')}</span>
+        </span>
       </span>
     </button>
   `).join('');
@@ -48,17 +65,21 @@ export function renderEditor(flash = false) {
     <div class="flex min-w-0 items-center justify-between gap-1 pb-2 lg:hidden">
       <button type="button" data-editor-pane="0" class="editor-quiet-button shrink-0 lg:hidden">对话</button>
       <select data-editor-shot-select aria-label="当前分镜，选择其他镜头" class="min-w-0 max-w-full truncate bg-transparent text-center text-sm text-ink-primary lg:hidden">
-        ${state.shots.map((item, index) => `
-          <option value="${escapeHtml(item.id)}" ${item.id === shot.id ? 'selected' : ''}>第 ${index + 1} 镜 / ${state.shots.length}</option>
+        ${editorState.shots.map((item, index) => `
+          <option value="${escapeHtml(item.id)}" ${item.id === shot.id ? 'selected' : ''}>第 ${index + 1} 镜 / ${editorState.shots.length}</option>
         `).join('')}
       </select>
       <button type="button" data-editor-pane="2" class="editor-quiet-button shrink-0 lg:hidden">参数</button>
+    </div>
+    <div class="editor-preview-heading">
+      <h3>${escapeHtml(sceneTitle(shot.role) || shot.code)}</h3>
+      <span>${shot.duration} 秒</span>
     </div>
     <div class="editor-preview-frame relative overflow-hidden rounded-[20px] shadow-lg">
       <img src="${shot.image}" alt="${escapeHtml(shot.code)}" draggable="false" class="w-full h-full object-cover" />
       <button id="btnSwapImg" type="button" class="floating-pill absolute bottom-3 right-3 px-3 py-2 text-xs">切换候选画面</button>
     </div>
-    <p class="mt-2 text-sm text-ink-secondary line-clamp-2" id="editorPreviewScript">${escapeHtml(shot.script)}</p>
+    <p class="mt-2 text-sm text-ink-secondary line-clamp-2" id="editorPreviewScript">${escapeHtml(shot.script || '无口播')}</p>
   `;
 
   const body = document.getElementById('manualEditorBody');
@@ -74,10 +95,10 @@ export function renderEditor(flash = false) {
           <button id="btnMoveUp" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 flex items-center justify-center text-ink-secondary disabled:opacity-30" ${activeIdx === 0 ? 'disabled' : ''} title="上移分镜" aria-label="上移分镜">
             <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
           </button>
-          <button id="btnMoveDown" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 flex items-center justify-center text-ink-secondary disabled:opacity-30" ${activeIdx === state.shots.length - 1 ? 'disabled' : ''} title="下移分镜" aria-label="下移分镜">
+          <button id="btnMoveDown" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 flex items-center justify-center text-ink-secondary disabled:opacity-30" ${activeIdx === editorState.shots.length - 1 ? 'disabled' : ''} title="下移分镜" aria-label="下移分镜">
             <i data-lucide="arrow-down" class="w-3.5 h-3.5"></i>
           </button>
-          <button id="btnDeleteShot" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 flex items-center justify-center text-ink-secondary hover:text-red-500 disabled:opacity-30" ${state.shots.length <= 1 ? 'disabled' : ''} title="删除分镜" aria-label="删除分镜">
+          <button id="btnDeleteShot" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink-primary/10 flex items-center justify-center text-ink-secondary hover:text-red-500 disabled:opacity-30" ${editorState.shots.length <= 1 ? 'disabled' : ''} title="删除分镜" aria-label="删除分镜">
             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
           </button>
         </div>
@@ -148,8 +169,8 @@ export function renderEditor(flash = false) {
   document.getElementById('fieldScript').addEventListener('input', e => {
     shot.script = e.target.value;
     document.getElementById('charCount').textContent = `${shot.script.length} 字`;
-    document.getElementById('editorPreviewScript').textContent = shot.script;
-    selected.querySelector('[data-shot-script]').textContent = shot.script;
+    document.getElementById('editorPreviewScript').textContent = shot.script || '无口播';
+    selected.querySelector('[data-shot-script]').textContent = shot.script || '无口播';
   });
   document.getElementById('fieldShotSize').addEventListener('change', e => { shot.shotSize = e.target.value; });
   document.getElementById('fieldCamera').addEventListener('change', e => {
@@ -163,7 +184,7 @@ export function renderEditor(flash = false) {
       list.children[index].querySelector('[data-shot-start]').textContent = formatTime(item.start);
     });
     document.getElementById('durReadout').textContent = `${shot.duration} 秒`;
-    document.getElementById('editorTotalDur').textContent = `${state.shots.length} 镜 · 共 ${getTotalDuration()}s`;
+    document.getElementById('editorTotalDur').textContent = `${editorState.shots.length} 镜 · 共 ${getTotalDuration()}s`;
   });
   document.getElementById('fieldTransition').addEventListener('change', e => { shot.transition = e.target.value; });
   document.getElementById('fieldLighting').addEventListener('input', e => { shot.lighting = e.target.value; });
@@ -178,23 +199,23 @@ export function renderEditor(flash = false) {
   });
   document.getElementById('btnMoveUp').addEventListener('click', () => {
     if (activeIdx > 0) {
-      const it = state.shots.splice(activeIdx, 1)[0];
-      state.shots.splice(activeIdx - 1, 0, it);
+      const it = editorState.shots.splice(activeIdx, 1)[0];
+      editorState.shots.splice(activeIdx - 1, 0, it);
       renumberShots(); renderEditor();
     }
   });
   document.getElementById('btnMoveDown').addEventListener('click', () => {
-    if (activeIdx < state.shots.length - 1) {
-      const it = state.shots.splice(activeIdx, 1)[0];
-      state.shots.splice(activeIdx + 1, 0, it);
+    if (activeIdx < editorState.shots.length - 1) {
+      const it = editorState.shots.splice(activeIdx, 1)[0];
+      editorState.shots.splice(activeIdx + 1, 0, it);
       renumberShots(); renderEditor();
     }
   });
   document.getElementById('btnDeleteShot').addEventListener('click', () => {
-    if (state.shots.length <= 1) return;
-    state.shots.splice(activeIdx, 1);
+    if (editorState.shots.length <= 1) return;
+    editorState.shots.splice(activeIdx, 1);
     renumberShots();
-    state.activeShotId = state.shots[Math.max(0, activeIdx - 1)].id;
+    editorState.activeShotId = editorState.shots[Math.max(0, activeIdx - 1)].id;
     renderEditor();
   });
 
@@ -204,7 +225,18 @@ export function renderEditor(flash = false) {
 
 function renderCopilot() {
   const el = document.getElementById('copilotStream');
-  el.innerHTML = state.copilotMessages.map(message => message.role === 'user' ? `
+  const flow = state.creationFlow;
+  const unified = flow?.project?.director_chat;
+  const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop <= 4;
+  const messages = unified ? copilotMessages(flow) : editorState.copilotMessages;
+  if (unified && !messages.length) messages.push({role: 'director', text: '我在。你想先看看这一镜的画面，还是听听口播？'});
+  const disabled = Boolean(unified && (!creators.has(flow.project.role) || flow.busy || flow.generation?.checkUntil ||
+    flow.project.records.some(item => item.status === 'generating')));
+  for (const button of document.querySelectorAll('#btnSendCopilot, .copilot-chip')) button.disabled = disabled;
+  const target = document.getElementById('copilotTarget');
+  target.hidden = !unified;
+  if (unified) target.textContent = editorState.shots.find(shot => shot.id === editorState.activeShotId)?.code ?? '';
+  const html = messages.map(message => message.role === 'user' ? `
     <div class="flex justify-end">
       <div class="max-w-lg milk-pill rounded-[22px] rounded-tr-md px-5 py-3.5 text-sm text-ink-primary leading-relaxed whitespace-pre-line break-words">${escapeHtml(message.text)}</div>
     </div>
@@ -212,9 +244,14 @@ function renderCopilot() {
     <article class="director-reply text-sm text-ink-primary leading-relaxed">
       <p class="director-byline">小店导演</p>
       <p class="whitespace-pre-line break-words">${escapeHtml(message.text)}</p>
+      ${message.artifact ? `<button type="button" class="editor-quiet-button" data-copilot-artifact="${escapeHtml(message.artifact)}">查看成果</button>` : ''}
     </article>
   `).join('');
-  if (!mobileEditor.matches) el.scrollTop = el.scrollHeight;
+  if (el.copilotHtml !== html) {
+    el.innerHTML = html;
+    el.copilotHtml = html;
+    if (atEnd) el.scrollTop = el.scrollHeight;
+  }
 }
 
 const mobileEditor = matchMedia('(max-width: 1023px)');
@@ -228,7 +265,6 @@ function placeShotHeading() {
 
 function initEditorNavigation() {
   const panes = document.getElementById('editorPanes');
-  const panels = [...panes.querySelectorAll('.editor-pane')];
   const preview = document.getElementById('editorPreview');
   const layout = panes.closest('.editor-layout');
   const mobile = mobileEditor;
@@ -245,43 +281,25 @@ function initEditorNavigation() {
 
   placeActions();
   mobile.addEventListener('change', placeActions);
-  let activePane = 1;
-  let paneWidth;
-
-  function scrollToPane(index, behavior = 'auto') {
-    if (!mobile.matches || !panes.clientWidth) return;
-    panes.scrollTo({ left: index * panes.clientWidth, behavior });
-  }
-
-  function fitPane() {
-    if (!mobile.matches || !panes.clientWidth) return;
-    panes.style.setProperty('--editor-pane-height', `${panels[activePane].offsetHeight}px`);
-    if (paneWidth !== panes.clientWidth) {
-      paneWidth = panes.clientWidth;
-      scrollToPane(activePane);
-    }
-  }
+  initEditorPanes(panes, mobile);
 
   function selectShot(id) {
-    if (!id || id === state.activeShotId) return;
-    state.activeShotId = id;
+    if (!id || id === editorState.activeShotId) return;
+    editorState.activeShotId = id;
     if (!mobile.matches) document.getElementById('manualEditorBody').closest('.editor-parameters').scrollTop = 0;
     renderEditor();
   }
 
   function stepShot(direction) {
-    const index = state.shots.findIndex(shot => shot.id === state.activeShotId);
-    const count = state.shots.length;
+    const index = editorState.shots.findIndex(shot => shot.id === editorState.activeShotId);
+    const count = editorState.shots.length;
     if (count < 2) return;
-    selectShot(state.shots[(index + direction + count) % count].id);
+    selectShot(editorState.shots[(index + direction + count) % count].id);
   }
 
   layout.addEventListener('click', event => {
     const shot = event.target.closest('[data-pick-shot]');
     if (shot) selectShot(shot.dataset.pickShot);
-    const tab = event.target.closest('[data-editor-pane]');
-    if (tab) scrollToPane(Number(tab.dataset.editorPane),
-      matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   });
 
   layout.addEventListener('change', event => {
@@ -294,20 +312,6 @@ function initEditorNavigation() {
       });
     }
   });
-
-  panes.addEventListener('scroll', () => {
-    if (!mobile.matches || !panes.clientWidth) return;
-    activePane = Math.max(0, Math.min(panels.length - 1, Math.round(panes.scrollLeft / panes.clientWidth)));
-    fitPane();
-  }, { passive: true });
-
-  if ('ResizeObserver' in window) {
-    const observer = new ResizeObserver(fitPane);
-    observer.observe(panes);
-    panels.forEach(panel => observer.observe(panel));
-  } else {
-    window.addEventListener('resize', fitPane);
-  }
 
   let gesture;
   preview.addEventListener('touchstart', event => {
@@ -353,7 +357,7 @@ export function initEditor(renderAll) {
   manual.addEventListener('input', refreshCloudStoryboardTools);
   manual.addEventListener('change', refreshCloudStoryboardTools);
   document.getElementById('btnAddShot').addEventListener('click', () => {
-    const n = state.shots.length + 1;
+    const n = editorState.shots.length + 1;
     const ns = {
       id: 's-' + Date.now(), code: `第 ${n} 镜`, role: '补充画面', duration: 3,
       shotSize: '近景特写', cameraMotion: '慢慢推进', kbClass: 'kb-push', transition: '软切',
@@ -361,35 +365,67 @@ export function initEditor(renderAll) {
       prompt: 'Warm morning sunlight detail frame in cozy boutique shop.',
       image: ASSETS.florist, altImage: ASSETS.cafe, status: 'planned', progress: 0
     };
-    state.shots.push(ns);
-    state.activeShotId = ns.id;
+    editorState.shots.push(ns);
+    editorState.activeShotId = ns.id;
     pushVersion(`新增 ${ns.code}`);
     renderEditor(true);
     showToast(`已添加 ${ns.code}`);
   });
   document.getElementById('versionSelect').addEventListener('change', e => {
-    const f = state.versions.find(v => v.version === e.target.value);
+    const f = editorState.versions.find(v => v.version === e.target.value);
     if (f) {
-      state.storyboardVersion = f.version;
-      state.shots = JSON.parse(JSON.stringify(f.shots));
-      state.activeShotId = state.shots[0].id;
+      editorState.storyboardVersion = f.version;
+      editorState.shots = JSON.parse(JSON.stringify(f.shots));
+      editorState.activeShotId = editorState.shots[0].id;
       renderAll();
       showToast(`已切换到 ${f.version}`);
     }
   });
 
-  function sendCopilot(override = null) {
+  async function sendCopilot(override = null) {
     const input = document.getElementById('copilotInput');
     const text = (override !== null ? override : input.value).trim();
     if (!text) return;
+    const flow = state.creationFlow;
+    if (flow?.project?.director_chat) {
+      if (document.getElementById('btnSendCopilot').disabled) return;
+      const record = await sendCreationMessage(text, renderAll, {shotId: editorState.activeShotId});
+      if (state.creationFlow !== flow) return;
+      if (!record && !flow.generation?.uncertain) {
+        if (flow.error) showToast(flow.error);
+        return;
+      }
+      if (!override && input.value.trim() === text) input.value = '';
+      const stream = document.getElementById('copilotStream');
+      stream.scrollTop = stream.scrollHeight;
+      return;
+    }
+    if (state.cloudProject) {
+      goToStage('chat', state.cloudProject.id);
+      showToast('请在项目对话里继续和导演讨论。');
+      return;
+    }
     input.value = '';
-    state.copilotMessages.push({ role: 'user', text });
+    editorState.copilotMessages.push({ role: 'user', text });
     const res = applyDirectorInstruction(text);
-    state.copilotMessages.push({ role: 'director', text: res.summary });
+    editorState.copilotMessages.push({ role: 'director', text: res.summary });
     renderEditor(true);
-    if (mobileEditor.matches) input.scrollIntoView({block: 'nearest'});
+    const stream = document.getElementById('copilotStream');
+    stream.scrollTop = stream.scrollHeight;
     showToast(`导演助手已更新 ${res.shot.code}`);
   }
+  document.getElementById('copilotStream').addEventListener('click', event => {
+    const button = event.target.closest('[data-copilot-artifact]');
+    const flow = state.creationFlow;
+    if (!button || !flow?.project?.director_chat) return;
+    flow.selected = button.dataset.copilotArtifact;
+    flow.reading = true;
+    flow.readingTalk = false;
+    flow.edit = false;
+    flow.promptEdit = null;
+    goToStage('chat', flow.project.id);
+    document.getElementById('inline-creation-detail')?.scrollIntoView({block: 'nearest'});
+  });
   document.getElementById('btnSendCopilot').addEventListener('click', () => sendCopilot());
   document.getElementById('copilotInput').addEventListener('keydown', e => {
     if (!e.isComposing && e.keyCode !== 229 && e.key === 'Enter') { e.preventDefault(); sendCopilot(); }

@@ -1,0 +1,169 @@
+/* ======================================================================= */
+/* FROSTED GLASS VOICE COMPOSER PILL (参考图语音胶囊输入条)                   */
+/* ======================================================================= */
+.composer-pill {
+  background: linear-gradient(180deg, rgba(247, 251, 255, 0.88) 0%, rgba(240, 246, 253, 0.84) 100%);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border: 1.5px solid rgba(255, 255, 255, 0.94);
+  box-shadow:
+    0 14px 36px -14px rgba(56, 82, 124, 0.18),
+    0 2px 8px rgba(56, 82, 124, 0.05),
+    inset 0 2px 3px rgba(255, 255, 255, 0.96),
+    inset 0 -1px 2px rgba(185, 206, 232, 0.28);
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+.composer-pill:focus-within {
+  border-color: rgba(255, 255, 255, 1);
+  box-shadow:
+    0 16px 40px -14px rgba(56, 82, 124, 0.24),
+    0 0 0 3px rgba(255, 255, 255, 0.45),
+    inset 0 2px 3px rgba(255, 255, 255, 0.98);
+}
+.voice-wave-btn {
+  background: radial-gradient(circle at 32% 28%, #353331 0%, #22211F 68%, #181716 100%);
+  box-shadow:
+    0 6px 16px -4px rgba(24, 23, 22, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, background 0.2s ease;
+}
+.voice-wave-btn:hover {
+  transform: scale(1.04);
+  box-shadow:
+    0 9px 20px -4px rgba(24, 23, 22, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+.voice-wave-btn:active {
+  transform: scale(0.97);
+}
+.mic-ghost-btn {
+  color: #5E646C;
+  transition: color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+}
+.mic-ghost-btn:hover {
+  color: #1E2227;
+  background: rgba(30, 34, 39, 0.055);
+}
+.mic-ghost-btn.is-dictating {
+  color: #C4845C;
+  background: rgba(196, 132, 92, 0.12);
+  animation: micPulse 1.3s ease-in-out infinite;
+}
+@keyframes micPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(196, 132, 92, 0.35); }
+  50% { box-shadow: 0 0 0 7px rgba(196, 132, 92, 0); }
+}
+
+#stage-chat {
+  --composer-bottom-padding: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.chat-scroll {
+  min-height: 0;
+  scroll-padding-bottom: 0.75rem;
+}
+
+.chat-composer {
+  flex-shrink: 0;
+  padding-block: 0.25rem var(--composer-bottom-padding);
+}
+
+.chat-composer [hidden] { display: none !important; }
+
+#stage-chat:not(.hidden):has(#chatComposerInput:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+#stage-chat:has(#chatComposerInput:not([hidden])) > * { grid-column: 1; }
+#stage-chat:has(#chatComposerInput:not([hidden])) > #chatReadingNav { grid-row: 1; }
+#stage-chat:has(#chatComposerInput:not([hidden])) > #chatScroll {
+  grid-row: 2 / 4;
+  padding-bottom: var(--chat-composer-clearance, 5.25rem);
+  scroll-padding-bottom: calc(var(--chat-composer-clearance, 5.25rem) + 0.75rem);
+}
+#stage-chat:has(#chatComposerInput:not([hidden])) > .chat-composer {
+  grid-row: 3;
+  z-index: 1;
+  pointer-events: none;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+
+.chat-composer :is(#chatComposerInput, #chatCreationTarget) { pointer-events: auto; }
+
+.chat-reading-action {
+  display: flex; justify-content: center; padding: 0.35rem 0 0.4rem;
+}
+
+.chat-reading-action .reading-primary {
+  display: inline-flex; gap: 0.6rem; align-items: center; justify-content: center;
+  min-height: 46px; padding: 0.4rem 1rem; border: 0; background: transparent;
+  color: #202c39; font-size: 1rem; font-weight: 700; text-underline-offset: 4px;
+}
+
+.chat-reading-action .reading-primary::after {
+  content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.chat-reading-action .reading-primary:hover:not(:disabled) { background: transparent; text-decoration: underline; }
+.chat-reading-action .reading-primary:focus-visible { outline: 2px solid #5578a6; outline-offset: 3px; }
+.chat-reading-action .reading-primary:disabled { opacity: 0.55; }
+
+.chat-composer .composer-pill {
+  background: rgba(249, 252, 255, 0.86);
+  box-shadow: 0 12px 28px -10px rgba(36, 62, 101, 0.38), 0 3px 8px rgba(36, 62, 101, 0.1);
+}
+
+.chat-composer .composer-pill:focus-within {
+  box-shadow: 0 12px 28px -10px rgba(36, 62, 101, 0.38), 0 0 0 2px rgba(89, 141, 210, 0.28);
+}
+
+@media (max-width: 479px) {
+  #chatInput { font-size: 1rem; }
+}
+
+@media (max-width: 1023px) {
+  .app-shell > #stage-chat {
+    --composer-bottom-padding: max(0.125rem, calc(env(safe-area-inset-bottom, 0px) - 0.5625rem));
+    margin-top: 0;
+  }
+
+  #chatScroll {
+    -webkit-mask-image: none;
+    mask-image: none;
+    padding-top: 0.75rem;
+    scroll-padding-top: 0.75rem;
+  }
+
+  .app-shell[data-keyboard] > #stage-chat {
+    --composer-bottom-padding: 0.25rem;
+  }
+
+  #stage-chat:has(#chatComposerInput:not([hidden])) > .chat-composer {
+    padding-left: max(0.875rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.875rem, env(safe-area-inset-right, 0px));
+    padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  .app-shell[data-keyboard] #stage-chat:has(#chatComposerInput:not([hidden])) > .chat-composer {
+    padding-bottom: 0.5rem;
+  }
+
+  #stage-chat { overflow: clip; }
+
+  #chatScroll {
+    overscroll-behavior-y: contain;
+  }
+
+  #chatInput {
+    field-sizing: content;
+    min-height: calc(1lh + 1rem);
+  }
+
+  .app-shell[data-keyboard] #chatInput {
+    max-height: clamp(3rem, calc(var(--mobile-height, 100dvh) * 0.26), 6rem);
+  }
+
+  .app-shell[data-keyboard] .chat-composer :is(.bubble-trigger, #btnQuickDictate) { display: none; }
+}

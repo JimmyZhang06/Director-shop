@@ -1,6 +1,7 @@
 import { Activity, ArrowLeft, Boxes, ClipboardList, Gauge, Globe, LayoutGrid, Mail, Plug, Plus, Route, Video, createIcons } from 'lucide';
 import { initCustomSelects } from '../../shared/select.js';
 import { admin } from '../../services/admin-api.js';
+import { currentRoute, updateRoute } from '../../app/router.js';
 import './admin.css';
 
 const capabilities = {
@@ -33,10 +34,6 @@ const navGroups = [
   ['AI 配置', ['providers', 'origins', 'models', 'routes', 'quotas']],
   ['运行与审计', ['email', 'video', 'usage', 'audit']],
 ];
-const legacyPages = {
-  '#admin-providers': 'providers', '#admin-models': 'models', '#admin-routing': 'routes',
-  '#admin-quotas': 'quotas', '#admin-email': 'email', '#admin-video': 'video', '#admin-audit': 'audit',
-};
 
 const icons = { Activity, ArrowLeft, Boxes, ClipboardList, Gauge, Globe, LayoutGrid, Mail, Plug, Plus, Route, Video };
 
@@ -111,14 +108,12 @@ function action(label, callback, type = 'button') {
 }
 
 export async function mountAdmin(root) {
-  const path = location.pathname.replace(/\/$/, '');
-  const outlookCallback = path === '/admin/email' ? new URLSearchParams(location.hash.slice(1)) : null;
+  const {path, hash, params} = currentRoute();
+  const outlookCallback = path === '/admin/email' ? new URLSearchParams(hash.slice(1)) : null;
   if (outlookCallback?.has('code') || outlookCallback?.has('error')) {
-    history.replaceState(history.state, '', location.pathname + location.search);
+    updateRoute(path + (params.size ? '?' + params : ''), {replace: true, notify: false});
   }
-  const legacy = path === '/admin' ? legacyPages[location.hash] : undefined;
-  const page = legacy ?? Object.keys(pages).find(key => pages[key].path === path);
-  if (legacy) history.replaceState(history.state, '', pages[legacy].path + location.search);
+  const page = Object.keys(pages).find(key => pages[key].path === path);
   const title = page === 'overview' ? '管理后台' : pages[page]?.title ?? '后台页面不存在';
   root.className = 'admin-workspace';
   document.title = `DIRECTOR · ${title}`;
@@ -240,7 +235,7 @@ export async function mountAdmin(root) {
       run(button, async () => {
         const message = await save(read(new FormData(form)));
         window.removeEventListener('beforeunload', preventDraftLoss);
-        if (returnPath) history.replaceState(history.state, '', returnPath);
+        if (returnPath) updateRoute(returnPath, {replace: true, notify: false});
         return message;
       }, { feedback, reload });
     });
@@ -420,7 +415,7 @@ export async function mountAdmin(root) {
   }
 
   function editor(records, listPath, noun, showForm) {
-    const id = new URLSearchParams(location.search).get('edit');
+    const id = currentRoute().params.get('edit');
     if (!id) return false;
     setHeading(id === 'new' ? `新增${noun}` : `编辑${noun}`);
     actions.append(link('返回列表', listPath, 'admin-button', 'arrow-left'));

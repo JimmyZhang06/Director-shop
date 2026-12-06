@@ -1,17 +1,21 @@
+import { editorState } from '../storyboard/state.js';
+import { session } from '../../app/session.js';
 import { initPlanner } from './planner.js';
 import { state, loadPreset } from '../../app/state.js';
 import { showToast } from '../../shared/dom.js';
 import { ASSETS } from '../../data/assets.js';
 import { projects } from '../../services/project-api.js';
+import { updateRoute, workbenchUrl } from '../../app/router.js';
 
 const motions = {
   '温柔定格': 'kb-static', '慢慢推进': 'kb-push', '柔和横移': 'kb-pan', '轻轻拉远': 'kb-pull',
 };
 const assetKeys = new Map(Object.entries(ASSETS).map(([key, url]) => [url, key]));
 const writableRoles = ['workspace_owner', 'workspace_admin', 'creator', 'editor'];
+const editorDrafts = new Map();
 
-function serializeShots() {
-  return state.shots.map(({ id, role, duration, shotSize, cameraMotion, transition, lighting, script, prompt, image, altImage, image_prompt, video_prompt }) => {
+function serializeShots(shots = editorState.shots) {
+  return shots.map(({ id, role, duration, shotSize, cameraMotion, transition, lighting, script, prompt, image, altImage, image_prompt, video_prompt }) => {
     if (!assetKeys.has(image) || !assetKeys.has(altImage)) {
       throw new Error('当前分镜含本地上传图。云端分镜现阶段支持预设图，请先切换到预设画面。');
     }
@@ -25,7 +29,7 @@ function serializeShots() {
 
 function hydrateShots(shots) {
   return shots.map((shot, index) => ({
-    ...shot, code: `第 ${index + 1} 镜`, image: ASSETS[shot.image], altImage: ASSETS[shot.altImage],
+    ...shot, code: `第 ${index + 1} 镜`, image: ASSETS[shot.image], altImage: ASSETS[shot.altImage ?? shot.image],
     kbClass: motions[shot.cameraMotion], status: 'planned', progress: 0,
   }));
 }
@@ -39,17 +43,22 @@ function matches(snapshot) {
 }
 
 function applyProject(detail, { reset = false, preserveDraft = false } = {}) {
+  const draft = reset ? editorDrafts.get(detail.id) : null;
   if (reset) loadPreset(detail.preset);
   const latest = detail.versions.at(-1);
-  state.cloudProject = { ...detail, saved: JSON.stringify(latest.shots), pending: null };
+  const savedShots = hydrateShots(latest.shots);
+  const saved = JSON.stringify(serializeShots(savedShots));
+  state.cloudProject = {...detail, saved, pending: null};
   state.projectTitle = detail.title;
-  state.versions = detail.versions.map(version => ({
+  editorState.versions = detail.versions.map(version => ({
     version: `v1.${version.number}`, label: `v1.${version.number} · ${version.label}`, shots: hydrateShots(version.shots),
   }));
-  state.storyboardVersion = state.versions.at(-1).version;
+  editorState.storyboardVersion = editorState.versions.at(-1).version;
   if (!preserveDraft) {
-    state.shots = hydrateShots(latest.shots);
-    if (!state.shots.some(shot => shot.id === state.activeShotId)) state.activeShotId = state.shots[0].id;
+    editorState.shots = draft?.shots ?? savedShots;
+    const selected = draft?.shotId ?? editorState.activeShotId;
+    editorState.activeShotId = editorState.shots.some(shot => shot.id === selected) ? selected : editorState.shots[0].id;
+    state.cloudProject.draftConflict = Boolean(draft?.shots && draft.saved !== saved);
   }
   state.messages = detail.turns.flatMap(turn => [
     { id: `u-${turn.revision}`, role: 'user', text: turn.prompt },
@@ -62,18 +71,29 @@ function applyProject(detail, { reset = false, preserveDraft = false } = {}) {
   }
 }
 
+export function rememberEditorDraft() {
+  const project = state.cloudProject;
+  if (!project) return;
+  editorDrafts.set(project.id, {
+    saved: project.saved,
+    shotId: editorState.activeShotId,
+    shots: matches(project.saved) ? null : structuredClone(editorState.shots),
+  });
+}
+
+export function clearEditorDrafts() {
+  editorDrafts.clear();
+}
+
 export function hasSavedStoryboard() {
   return Boolean(state.cloudProject && matches(state.cloudProject.saved));
 }
 
-export async function openSavedProject(id, stage) {
-  const detail = await projects.get(id);
-  if (!detail.versions.length) {
-    location.replace('/workbench?project=' + encodeURIComponent(detail.id) + '&mode=cloud');
-    return;
-  }
+export async function openSavedProject(id, {signal} = {}) {
+  const detail = await projects.get(id, {signal});
+  if (signal?.aborted || !detail.versions.length) return false;
   applyProject(detail, { reset: true });
-  if (stage === 'production' || stage === 'editor') state.stage = stage;
+  return true;
 }
 
 export function canLeaveCloudProject() {
@@ -86,7 +106,7 @@ async function saveCurrent() {
   const project = state.cloudProject;
   if (!project || !writableRoles.includes(project.role)) throw new Error('没有保存分镜的权限');
   if (project.busy) throw new Error('请等待当前操作完成');
-  if (project.draftConflict) throw new Error('草稿与 AI 更新冲突。请先保留需要的本地内容，再重新打开项目。');
+  if (project.draftConflict) throw new Error('云端分镜已更新。可以把当前草稿另存为新项目。');
   const shots = serializeShots();
   const snapshot = JSON.stringify(shots);
   project.busy = true;
@@ -140,7 +160,7 @@ export function refreshCloudStoryboardTools() {
     : '当前分镜是本地草稿';
 
   const copy = document.getElementById('copyStoryboard');
-  const available = state.workspaces.filter(item => writableRoles.slice(0, 3).includes(item.role));
+  const available = session.workspaces.filter(item => writableRoles.slice(0, 3).includes(item.role));
   copy.hidden = !available.length;
   const workspace = copy.querySelector('select');
   const ids = available.map(item => item.id).join(',');
@@ -156,12 +176,16 @@ export function refreshCloudStoryboardTools() {
   copy.querySelector('button').disabled = busy;
 }
 
-export function initCloudStoryboardTools(renderAll, stopPlayback) {
+export function initCloudStoryboardTools(renderAll, closeProjectView) {
   const tools = document.getElementById('cloudStoryboardTools');
-  const openPlanner = initPlanner({
+  const planner = initPlanner({
     saved: hasSavedStoryboard,
-    async refreshProject(id) {
-      applyProject(await projects.get(id));
+    async refreshProject(id, signal) {
+      const project = state.cloudProject;
+      if (project?.id !== id) return;
+      const fresh = await projects.get(id, {signal});
+      if (signal.aborted || state.cloudProject !== project) return;
+      applyProject(fresh);
       renderAll();
     },
   });
@@ -188,7 +212,7 @@ export function initCloudStoryboardTools(renderAll, stopPlayback) {
     return '分镜已保存到云端';
   }));
   tools.querySelector('[data-plan]').addEventListener('click', () => {
-    if (hasSavedStoryboard() && !state.cloudProject.busy) openPlanner();
+    if (hasSavedStoryboard() && !state.cloudProject.busy) planner.open();
   });
   const copy = document.getElementById('copyStoryboard');
   const form = copy.querySelector('form');
@@ -208,13 +232,14 @@ export function initCloudStoryboardTools(renderAll, stopPlayback) {
         title, preset: state.presetKey, shots,
       });
       if (state.cloudProject !== source || !matches(snapshot)) return '已将分镜副本保存到历史记录';
-      stopPlayback();
+      closeProjectView();
       applyProject(detail, { reset: true });
       state.stage = 'editor';
       form.elements.title.value = '';
       copy.open = false;
-      history.replaceState(null, '', '/workbench?project=' + encodeURIComponent(detail.id) + '&stage=editor');
+      updateRoute(workbenchUrl({project: detail.id, stage: 'editor'}), {replace: true});
       return '已将当前分镜保存为新项目';
     });
   });
+  return planner.close;
 }

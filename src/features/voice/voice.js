@@ -1,13 +1,18 @@
+import { editorState } from '../storyboard/state.js';
+import './voice.css';
 import { initCloudVoice } from './cloud-voice.js';
 import { state } from '../../app/state.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
 import { applyDirectorInstruction } from '../storyboard/director.js';
 import { renderEditor } from '../storyboard/editor.js';
 import { renderIcons } from '../../shared/icons.js';
+import { currentRoute, goToStage } from '../../app/router.js';
 
 let replyTimer;
+let opener;
 
-function openVoice() {
+function openVoice(trigger) {
+  opener = trigger;
   clearTimeout(replyTimer);
   state.voice.open = true;
   state.voice.status = 'listening';
@@ -19,11 +24,14 @@ function openVoice() {
   document.getElementById('voiceSummaryStage').classList.add('hidden');
   updateVoiceText('“我在听。直接说说你今天想为小店拍什么，或者哪一镜想怎么改。”');
   renderIcons();
+  document.getElementById('btnCloseVoiceX').focus({preventScroll: true});
 }
-function closeVoice() {
+function closeVoice(restoreFocus = true) {
+  if (!state.voice.open) return;
   clearTimeout(replyTimer);
   state.voice.open = false;
   document.getElementById('voiceOverlay').classList.add('hidden');
+  if (restoreFocus && opener?.isConnected) opener.focus({preventScroll: true});
 }
 function updateVoiceText(txt) {
   const labels = { listening: '聆听中...', thinking: '导演思考中...', speaking: '导演回复中...', interrupted: '已打断，请继续说', muted: '已静音', ended: '纪要已整理' };
@@ -37,12 +45,19 @@ function updateVoiceText(txt) {
   if (txt) document.getElementById('voiceLiveText').textContent = txt;
 }
 export function initVoice(renderAll) {
-  const openCloudVoice = initCloudVoice(renderAll);
-  const usesCloudVoice = () => state.creationFlow ? !state.creationFlow.example : Boolean(state.cloudProject || location.pathname === '/');
-  const showVoice = () => usesCloudVoice() ? openCloudVoice() : openVoice();
+  let cloudVoice;
+  const usesCloudVoice = () => state.creationFlow ? !state.creationFlow.example : Boolean(state.cloudProject || currentRoute().path === '/');
+  function openCloudVoice(dictation, trigger) {
+    cloudVoice ??= initCloudVoice(renderAll);
+    cloudVoice.open(dictation, trigger);
+  }
+  const showVoice = event => usesCloudVoice() ? openCloudVoice(false, event.currentTarget) : openVoice(event.currentTarget);
   document.getElementById('btnOpenVoice').addEventListener('click', showVoice);
   document.getElementById('btnCopilotVoice').addEventListener('click', showVoice);
-  document.getElementById('btnCloseVoiceX').addEventListener('click', closeVoice);
+  document.getElementById('btnCloseVoiceX').addEventListener('click', () => closeVoice());
+  document.getElementById('voiceOverlay').addEventListener('keydown', event => {
+    if (event.key === 'Escape') closeVoice();
+  });
   document.querySelectorAll('.voice-sim-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const spoken = btn.dataset.voiceSim;
@@ -83,14 +98,19 @@ export function initVoice(renderAll) {
   document.getElementById('btnApplyVoiceSummary').addEventListener('click', () => {
     state.voice.pendingChanges.forEach(c => applyDirectorInstruction(c));
     closeVoice();
-    state.stage = 'editor';
-    renderAll();
+    goToStage('editor');
     renderEditor(true);
-    showToast(`已同步到分镜 ${state.storyboardVersion}`);
+    showToast(`已同步到分镜 ${editorState.storyboardVersion}`);
   });
-  return () => {
-    if (!usesCloudVoice()) return false;
-    openCloudVoice(true);
-    return true;
+  return {
+    openDictation(trigger) {
+      if (!usesCloudVoice()) return false;
+      openCloudVoice(true, trigger);
+      return true;
+    },
+    close(restoreFocus) {
+      cloudVoice?.close(restoreFocus);
+      closeVoice(restoreFocus);
+    },
   };
 }

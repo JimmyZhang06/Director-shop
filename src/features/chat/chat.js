@@ -1,3 +1,5 @@
+import { editorState } from '../storyboard/state.js';
+import './chat.css';
 import { state } from '../../app/state.js';
 import { escapeHtml, showToast } from '../../shared/dom.js';
 import { bindEnterToSend, markdownHtml, scrollChatToEnd, thinkingIndicator } from '../../shared/conversation.js';
@@ -5,7 +7,9 @@ import { getTotalDuration } from '../storyboard/model.js';
 import { applyDirectorInstruction } from '../storyboard/director.js';
 import { canLeaveCloudProject, sendCloudChat } from '../projects/cloud.js';
 import { openConfirmModal } from '../production/production.js';
-import { renderCreationFlow, sendCreationMessage } from '../creation/flow.js';
+import { renderCreationFlow } from '../creation/flow.js';
+import { sendCreationMessage } from '../creation/operations.js';
+import { currentRoute, goToStage, workbenchUrl } from '../../app/router.js';
 
 let pendingMessage = null;
 
@@ -22,7 +26,7 @@ export function renderChat(renderAll) {
   }
   renderCreationFlow(stream, renderAll);
   cloudBrief.hidden = !state.cloudProject;
-  if (state.cloudProject) cloudBrief.href = '/workbench?project=' + encodeURIComponent(state.cloudProject.id) + '&mode=cloud&panel=brief';
+  if (state.cloudProject) cloudBrief.href = workbenchUrl({project: state.cloudProject.id, cloud: true, brief: true});
 
   stream.innerHTML = state.messages.map((m, index) => {
     if (m.role === 'user') {
@@ -37,7 +41,7 @@ export function renderChat(renderAll) {
 
     let cardsHtml = '';
     if (index === latestBoard) {
-      const shotCards = state.shots.map(s => `
+      const shotCards = editorState.shots.map(s => `
         <div data-jump-shot="${s.id}" class="group cursor-pointer flex flex-col">
           <div class="relative aspect-[3/4] rounded-[18px] overflow-hidden bg-white/60 shadow-md border border-white/80">
             <img src="${escapeHtml(s.image)}" alt="${escapeHtml(s.code)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
@@ -54,7 +58,7 @@ export function renderChat(renderAll) {
         <section class="chat-reply-storyboard mt-5 border-t border-ink-primary/10 pt-4">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-ink-primary/8">
             <div>
-              <div class="text-sm font-mono text-ink-muted">${escapeHtml(state.storyboardVersion)} · 共 ${state.shots.length} 镜 · ${totalDur} 秒</div>
+              <div class="text-sm font-mono text-ink-muted">${escapeHtml(editorState.storyboardVersion)} · 共 ${editorState.shots.length} 镜 · ${totalDur} 秒</div>
               <h2 class="font-serif text-xl text-ink-primary font-normal mt-0.5">${escapeHtml(state.projectTitle)}</h2>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -89,15 +93,14 @@ export function renderChat(renderAll) {
     stream.append(sent, thinkingIndicator('导演正在思考…'));
   }
   const goEd = document.getElementById('btnChatGoEditor');
-  if (goEd) goEd.addEventListener('click', () => { state.stage = 'editor'; renderAll(); });
+  if (goEd) goEd.addEventListener('click', () => goToStage('editor'));
   const goPr = document.getElementById('btnChatGoProduce');
   if (goPr) goPr.addEventListener('click', openConfirmModal);
 
   stream.querySelectorAll('[data-jump-shot]').forEach(c => {
     c.addEventListener('click', () => {
-      state.activeShotId = c.dataset.jumpShot;
-      state.stage = 'editor';
-      renderAll();
+      editorState.activeShotId = c.dataset.jumpShot;
+      goToStage('editor');
     });
   });
 }
@@ -122,7 +125,7 @@ export function initChat(renderAll, openCloudDictation) {
     const input = document.getElementById('chatInput');
     const text = input.value.trim();
     if (!text || input.disabled || state.cloudProject?.busy) return;
-    if (state.creationFlow || (!state.cloudProject && location.pathname === '/')) {
+    if (state.creationFlow || (!state.cloudProject && currentRoute().path === '/')) {
       await sendCreationMessage(text, renderAll);
       return;
     }
@@ -130,20 +133,22 @@ export function initChat(renderAll, openCloudDictation) {
       input.disabled = true;
       const send = document.getElementById('btnSendChat');
       send.disabled = true;
-      pendingMessage = {project: state.cloudProject, text};
+      const message = pendingMessage = {project: state.cloudProject, text};
       renderChat(renderAll);
       scrollChatToEnd();
       try {
         await sendCloudChat(text);
-        input.value = '';
+        if (pendingMessage === message && state.cloudProject?.id === message.project.id) input.value = '';
       } catch (error) {
-        showToast(error.message);
+        if (pendingMessage === message && state.cloudProject === message.project) showToast(error.message);
       } finally {
-        pendingMessage = null;
-        input.disabled = send.disabled = false;
-        syncComposerActionBtn();
-        renderAll();
-        scrollChatToEnd();
+        if (pendingMessage === message) {
+          pendingMessage = null;
+          input.disabled = send.disabled = false;
+          syncComposerActionBtn();
+          renderAll();
+          scrollChatToEnd();
+        }
       }
       return;
     }
@@ -162,6 +167,7 @@ export function initChat(renderAll, openCloudDictation) {
   // Quick mic dictation button inside pill composer
   let quickDictating = false;
   let quickDictateTimer = null;
+  let recognition;
   const quickSamples = [
     '把第1镜的口播改得更温柔自然，像清晨和熟客打招呼',
     '帮我把第2镜延长到5秒，慢慢推进特写细节',
@@ -171,12 +177,10 @@ export function initChat(renderAll, openCloudDictation) {
   const btnQuickDictate = document.getElementById('btnQuickDictate');
   if (btnQuickDictate) {
     btnQuickDictate.addEventListener('click', () => {
-      if (openCloudDictation()) return;
+      if (openCloudDictation(btnQuickDictate)) return;
       const input = document.getElementById('chatInput');
       if (quickDictating) {
-        quickDictating = false;
-        clearTimeout(quickDictateTimer);
-        btnQuickDictate.classList.remove('is-dictating');
+        stopDictation();
         showToast('已停止语音听写');
         return;
       }
@@ -186,10 +190,11 @@ export function initChat(renderAll, openCloudDictation) {
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (SpeechRec) {
         try {
-          const rec = new SpeechRec();
+          const rec = recognition = new SpeechRec();
           rec.lang = 'zh-CN';
           rec.interimResults = false;
           rec.onresult = (ev) => {
+            if (recognition !== rec) return;
             const spoken = ev.results?.[0]?.[0]?.transcript || '';
             if (spoken) {
               input.value = (input.value ? input.value + ' ' : '') + spoken;
@@ -198,6 +203,7 @@ export function initChat(renderAll, openCloudDictation) {
             }
           };
           rec.onerror = () => {
+            if (recognition !== rec) return;
             const sample = quickSamples[quickSampleIdx++ % quickSamples.length];
             input.value = sample;
             syncComposerActionBtn();
@@ -205,6 +211,8 @@ export function initChat(renderAll, openCloudDictation) {
             showToast('已填入示例语音转写，可直接发送');
           };
           rec.onend = () => {
+            if (recognition !== rec) return;
+            recognition = null;
             quickDictating = false;
             btnQuickDictate.classList.remove('is-dictating');
           };
@@ -223,4 +231,17 @@ export function initChat(renderAll, openCloudDictation) {
       }, 900);
     });
   }
+  function stopDictation() {
+    const current = recognition;
+    recognition = null;
+    current?.abort();
+    quickDictating = false;
+    clearTimeout(quickDictateTimer);
+    btnQuickDictate?.classList.remove('is-dictating');
+  }
+  return () => {
+    stopDictation();
+    pendingMessage = null;
+    document.getElementById('chatInput').disabled = document.getElementById('btnSendChat').disabled = false;
+  };
 }

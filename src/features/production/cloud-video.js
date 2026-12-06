@@ -1,3 +1,4 @@
+import { editorState } from '../storyboard/state.js';
 import { state } from '../../app/state.js';
 import { api } from '../../services/api-client.js';
 import { hasSavedStoryboard } from '../projects/cloud.js';
@@ -10,6 +11,10 @@ let dialog;
 export function openCloudVideos() {
   if (!dialog) dialog = setupDialog();
   dialog.openFor(state.cloudProject);
+}
+
+export function closeCloudVideos() {
+  dialog?.close();
 }
 
 function setupDialog() {
@@ -61,9 +66,11 @@ function setupDialog() {
   const list = panel.querySelector('ul');
   const status = panel.querySelector('[role="status"]');
   let project;
-  let pending;
+  const pending = new Map();
   let timer;
   let session = 0;
+  let lifetime;
+  let refreshRequest;
   let images = [];
 
   function updateInputs() {
@@ -150,12 +157,16 @@ function setupDialog() {
   }
 
   async function refresh(current, token) {
+    if (token !== session || project !== current || !panel.open) return;
     clearTimeout(timer);
+    refreshRequest?.abort();
+    const controller = refreshRequest = new AbortController();
+    const {signal} = controller;
     try {
       const [videos, keyframes] = await Promise.all([
-        api(`/projects/${current.id}/videos`), api(`/projects/${current.id}/images`),
+        api(`/projects/${current.id}/videos`, {signal}), api(`/projects/${current.id}/images`, {signal}),
       ]);
-      if (token !== session || !panel.open) return;
+      if (signal.aborted || token !== session || !panel.open) return;
       images = keyframes;
       updateInputs();
       const jobs = [...videos, ...keyframes].sort((first, second) => second.created_at.localeCompare(first.created_at));
@@ -164,17 +175,27 @@ function setupDialog() {
         timer = setTimeout(() => refresh(current, token), 5000);
       }
     } catch (error) {
-      if (token === session && panel.open) {
+      if (!signal.aborted && token === session && panel.open) {
         status.textContent = error.message;
         if (!error.status || error.status >= 500) timer = setTimeout(() => refresh(current, token), 10000);
       }
     }
   }
 
-  panel.querySelector('[data-close]').addEventListener('click', () => panel.close());
-  panel.addEventListener('close', () => {
+  function close() {
+    if (!panel.open) return;
     session += 1;
     clearTimeout(timer);
+    refreshRequest?.abort();
+    lifetime?.abort();
+    list.querySelectorAll('video').forEach(video => video.pause());
+    list.replaceChildren();
+    panel.close();
+  }
+  panel.querySelector('[data-close]').addEventListener('click', close);
+  panel.addEventListener('cancel', event => {
+    event.preventDefault();
+    close();
   });
   for (const name of ['kind', 'shot', 'keyframe']) form.elements[name].addEventListener('change', updateInputs);
   form.addEventListener('submit', async event => {
@@ -193,12 +214,14 @@ function setupDialog() {
       aspect_ratio: form.elements.ratio.value,
     });
     const signature = JSON.stringify([kind, fields]);
-    if (pending?.signature !== signature) pending = { signature, body: { ...fields, request_key: crypto.randomUUID() } };
+    const key = JSON.stringify([current.id, signature]);
+    const body = pending.get(key) ?? {...fields, request_key: crypto.randomUUID()};
+    pending.set(key, body);
     submit.disabled = true;
     status.textContent = '正在提交…';
     try {
-      await api(`/projects/${current.id}/${kind}`, { method: 'POST', body: pending.body });
-      pending = null;
+      await api(`/projects/${current.id}/${kind}`, { method: 'POST', body });
+      pending.delete(key);
       if (token !== session) return;
       form.elements.confirmed.checked = false;
       status.textContent = '已加入生成队列，可关闭窗口稍后查看。';
@@ -206,16 +229,18 @@ function setupDialog() {
     } catch (error) {
       if (token === session) status.textContent = error.message;
     } finally {
-      submit.disabled = false;
+      if (token === session) submit.disabled = false;
     }
   });
 
   return {
+    close,
     openFor(current) {
       if (panel.open) return;
-      if (project !== current) pending = null;
       project = current;
+      lifetime = new AbortController();
       const token = ++session;
+      submit.disabled = false;
       images = [];
       const allowed = roles.has(current.role);
       const saved = hasSavedStoryboard();
@@ -224,14 +249,14 @@ function setupDialog() {
         saved ? '' : '请先保存当前分镜，再提交生成。';
       const shots = current.versions.at(-1).shots;
       form.elements.shot.replaceChildren(...shots.map((shot, index) => new Option(`第 ${index + 1} 镜 · ${shot.role}`, shot.id)));
-      if (shots.some(shot => shot.id === state.activeShotId)) form.elements.shot.value = state.activeShotId;
+      if (shots.some(shot => shot.id === editorState.activeShotId)) form.elements.shot.value = editorState.activeShotId;
       form.elements.confirmed.checked = false;
       list.replaceChildren();
       form.elements.reference.replaceChildren(new Option('不使用参考图', ''));
       updateInputs();
       panel.showModal();
       refresh(current, token);
-      if (allowed) api(`/workspaces/${current.workspace_id}/assets?kind=product_image`).then(assets => {
+      if (allowed) api(`/workspaces/${current.workspace_id}/assets?kind=product_image`, {signal: lifetime.signal}).then(assets => {
         if (token === session) form.elements.reference.append(...assets.map(asset => new Option(asset.name, asset.id)));
       }).catch(error => { if (token === session) status.textContent = error.message; });
     },

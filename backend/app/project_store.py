@@ -1,7 +1,7 @@
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from .models import ConversationTurn, Project, StoryboardVersion
+from .models import ConversationTurn, CreationSession, Project, StoryboardVersion, VideoJob
 from .workspaces import membership
 
 CREATORS = {"workspace_owner", "workspace_admin", "creator"}
@@ -37,6 +37,33 @@ def require_revision(project, expected):
 
 def append_version(db, project, shots, label):
     db.add(StoryboardVersion(project_id=project.id, number=project.revision, shots=shots, label=label))
+
+
+def project_progress(db, projects):
+    if not projects:
+        return {}
+    ids = [project.id for project in projects]
+    sessions = {item.project_id: item for item in db.scalars(select(CreationSession).where(CreationSession.project_id.in_(ids)))}
+    boards = {item.project_id: item for item in db.scalars(select(StoryboardVersion)
+              .where(StoryboardVersion.project_id.in_(ids)).distinct(StoryboardVersion.project_id)
+              .order_by(StoryboardVersion.project_id, StoryboardVersion.number.desc()))}
+    jobs = {}
+    for project_id, version, status, shot in db.execute(select(VideoJob.project_id, VideoJob.version, VideoJob.status, VideoJob.shot_id)
+                                                        .where(VideoJob.project_id.in_(ids))):
+        board = boards.get(project_id)
+        if board and version == board.number:
+            jobs.setdefault(project_id, []).append((status, shot))
+    result = {}
+    for project in projects:
+        session = sessions.get(project.id)
+        board = boards.get(project.id)
+        attempts = jobs.get(project.id, [])
+        completed = {shot for status, shot in attempts if status == "completed"}
+        result[project.id] = {"script_confirmed": bool(session and session.confirmed_script_id),
+                              "shots": len(board.shots) if board else 0,
+                              "duration": sum(shot["duration"] for shot in board.shots) if board else 0,
+                              "production_started": bool(attempts), "completed_shots": len(completed)}
+    return result
 
 
 def project_detail(db, project, role):

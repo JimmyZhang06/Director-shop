@@ -10,7 +10,7 @@ from .agent.orchestrator import run_chat
 from .models import Project, ProjectHistoryRemoval
 from .project_store import (
     CREATORS, EDITORS, append_version, latest_version, project_access,
-    project_detail, project_info, require_revision,
+    project_detail, project_info, project_progress, require_revision,
 )
 from .security import CurrentUser, Db
 from .storyboards import StoryboardInput
@@ -44,8 +44,11 @@ def list_projects(workspace_id: UUID, user: CurrentUser, db: Db, history: bool =
             ProjectHistoryRemoval.user_id == user.id, ProjectHistoryRemoval.project_id == Project.id,
         ).exists()
         query = query.where(~removed)
-    projects = db.scalars(query.order_by(Project.updated_at.desc().nulls_last(), Project.title, Project.id))
-    return [project_info(project) for project in projects]
+    projects = list(db.scalars(query.order_by(Project.updated_at.desc().nulls_last(), Project.title, Project.id)))
+    if not history:
+        return [project_info(project) for project in projects]
+    progress = project_progress(db, projects)
+    return [{**project_info(project), "progress": progress[project.id]} for project in projects]
 
 
 @router.post("/workspaces/{workspace_id}/projects", status_code=201)

@@ -1,6 +1,9 @@
+import './account.css';
+import { session } from '../../app/session.js';
 import { brandLink, skyBackground } from '../../app/appearance.js';
 import { state } from '../../app/state.js';
 import { auth, temporaryAuthFailure } from '../../services/auth-api.js';
+import { currentRoute, loginReturn, updateRoute, watchRoute } from '../../app/router.js';
 
 const views = {
   login: { title: '登录', password: '密码', next: ['register', 'verify', 'forgot'] },
@@ -16,8 +19,11 @@ const capabilities = {
   'speech.stt': '语音识别', 'speech.tts': '语音合成', 'vision.analyze': '参考片分析',
 };
 
-export function initAccount(root, workbench, { syncTools, stopPlayback, refreshCloudStoryboardTools, resetCloud }) {
-  const button = workbench.querySelector('#btnAccount');
+export function initAccount(root, workbench, { syncTools, refreshCloudStoryboardTools, resetCloud }) {
+  const desktopAccount = workbench.querySelector('#btnAccount');
+  const mobileAccount = workbench.querySelector('#btnMobileAccount');
+  const mobileMenu = workbench.querySelector('#btnMobileTools');
+  const desktopAdmin = workbench.querySelector('#btnAdmin');
   const page = document.createElement('div');
   page.className = 'account-page';
   page.hidden = true;
@@ -46,7 +52,10 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
         <nav data-nav class="account-nav mt-6" aria-label="账号操作"></nav>
       </section>
       <section data-profile class="milk-card rounded-[28px] p-6 sm:p-9" hidden>
-        <h1 class="font-serif text-3xl font-normal" tabindex="-1">我的账号</h1>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h1 class="font-serif text-3xl font-normal" tabindex="-1">我的账号</h1>
+          <a href="/admin" class="floating-pill inline-flex min-h-11 shrink-0 items-center px-3 text-sm text-ink-primary lg:hidden" data-account-admin hidden>管理后台</a>
+        </div>
         <dl class="mt-6 space-y-5">
           <div>
             <dt class="text-sm text-ink-secondary">显示名称</dt>
@@ -90,6 +99,7 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
   const navigation = find('[data-nav]');
   const loginPanel = find('[data-login-panel]');
   const profile = find('[data-profile]');
+  const mobileAdmin = find('[data-account-admin]');
   const nameForm = find('[data-name-form]');
   const usageSpace = find('[data-usage-workspace] select');
   const usageMessage = find('[data-usage-message]');
@@ -98,11 +108,9 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
   const homeTitle = document.title;
   let route;
   let routeVersion = 0;
-  let returnUrl = location.pathname === '/workbench' ? location.pathname + location.search + location.hash : '/';
-  const nextPath = new URLSearchParams(location.search).get('next');
-  const resumePath = ['/', '/history', '/#history', '/#/tools/memory', '/example', '/create', '/projects', '/admin/email'].includes(nextPath) ||
-    /^\/create\/[a-f0-9-]{36}$/i.test(nextPath ?? '') ? nextPath : null;
-  const resumingHistory = ['/history', '/#history', '/projects'].includes(resumePath);
+  let returnUrl;
+  let resumePath;
+  let routeMessage = '';
   let mode = 'login';
   let workspaceMessage = '';
   let usageRequest = 0;
@@ -117,7 +125,7 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
     const config = views[view];
     const heading = loginPanel.querySelector('h1');
     heading.textContent = config.title;
-    find('[data-login-context]').hidden = view !== 'login' || !resumingHistory;
+    find('[data-login-context]').hidden = view !== 'login' || resumePath !== '/history';
     document.title = `DIRECTOR · ${config.title}`;
     loginPanel.hidden = false;
     profile.hidden = true;
@@ -180,30 +188,38 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
     loginPanel.hidden = true;
     profile.hidden = false;
     status.textContent = '';
-    nameForm.elements.display_name.value = state.user.display_name ?? '';
+    nameForm.elements.display_name.value = session.user.display_name ?? '';
     nameForm.elements.display_name.placeholder = '设置显示名称';
-    find('[data-id]').textContent = state.user.id;
-    find('[data-address]').textContent = state.user.email;
+    find('[data-id]').textContent = session.user.id;
+    find('[data-address]').textContent = session.user.email;
     const chosen = usageSpace.value || state.creationFlow?.project?.workspace_id || state.cloudProject?.workspace_id;
-    usageSpace.replaceChildren(...state.workspaces.map(workspace => new Option(workspace.name, workspace.id)));
-    if (state.workspaces.some(workspace => workspace.id === chosen)) usageSpace.value = chosen;
-    find('[data-usage-workspace]').hidden = state.workspaces.length === 0;
+    usageSpace.replaceChildren(...session.workspaces.map(workspace => new Option(workspace.name, workspace.id)));
+    if (session.workspaces.some(workspace => workspace.id === chosen)) usageSpace.value = chosen;
+    find('[data-usage-workspace]').hidden = session.workspaces.length === 0;
     void loadUsage();
     profile.querySelector('h1').focus({ preventScroll: true });
   }
 
   function setAccount(user, workspaces = []) {
-    const identityChanged = state.user?.id !== user?.id;
-    state.user = user;
-    state.workspaces = workspaces;
-    button.textContent = user ? '我的账号' : '登录';
-    button.href = user ? '/account' : '/login';
-    workbench.querySelector('#btnAdmin').hidden = location.pathname !== '/' || !adminRoles.includes(user?.platform_role);
+    const identityChanged = session.user?.id !== user?.id;
+    session.user = user;
+    session.workspaces = workspaces;
+    const label = user ? '我的账号' : '登录';
+    desktopAccount.textContent = label;
+    mobileAccount.querySelector('[data-account-label]').textContent = label;
+    desktopAccount.href = mobileAccount.href = user ? '/account' : '/login';
+    updateAdminLinks(currentRoute());
     refreshCloudStoryboardTools();
     if (identityChanged) {
       workbench.querySelector('[data-memory-catalog]')?.remove();
       if (state.activeBubble === 'memory') syncTools();
     }
+  }
+
+  function updateAdminLinks(address) {
+    const admin = adminRoles.includes(session.user?.platform_role);
+    desktopAdmin.hidden = address.path !== '/' || !admin;
+    mobileAdmin.hidden = !admin;
   }
 
   async function refreshAccount() {
@@ -228,17 +244,21 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
   const initialSession = refreshAccount().then(() => '', error => error.message);
 
   function navigate(url, { replace = false, message = '' } = {}) {
-    if (route === '/') returnUrl = location.pathname + location.search + location.hash;
-    history[replace ? 'replaceState' : 'pushState'](null, '', url);
-    renderRoute(message, true);
+    if (route === '/') returnUrl = currentRoute().href;
+    routeMessage = message;
+    updateRoute(url, {replace});
+    routeMessage = '';
   }
 
-  async function renderRoute(message = '', fromLink = false) {
-    const path = location.pathname.replace(/\/$/, '');
-    const next = path === '/login' || path === '/account' ? path : '/';
-    if (route === next) return;
+  async function renderRoute(address) {
+    const message = routeMessage;
+    updateAdminLinks(address);
+    const next = address.page === 'account' ? address.path : '/';
+    const resume = next === '/login' ? loginReturn(address.params.get('next')) : null;
+    if (route === next && resumePath === resume) return;
     const previous = route;
     route = next;
+    resumePath = resume;
     const version = ++routeVersion;
     const isWorkbench = route === '/';
     workbench.hidden = !isWorkbench;
@@ -247,13 +267,13 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
 
     if (isWorkbench) {
       document.title = homeTitle;
-      if (fromLink) syncTools();
-      if (previous && !state.activeBubble) button.focus({ preventScroll: true });
+      if (previous && !state.activeBubble) {
+        const control = desktopAccount.getClientRects().length ? desktopAccount : mobileMenu;
+        control.focus({ preventScroll: true });
+      }
       return;
     }
 
-    if (previous === '/') stopPlayback();
-    document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
     window.scrollTo(0, 0);
     page.dataset.route = route;
     document.title = route === '/account' ? 'DIRECTOR · 我的账号' : 'DIRECTOR · 登录';
@@ -263,9 +283,9 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
     const initialMessage = await initialSession;
     if (version !== routeVersion) return;
 
-    if (route === '/account' && !state.user) {
+    if (route === '/account' && !session.user) {
       navigate('/login', { replace: true, message: initialMessage });
-    } else if (route === '/login' && state.user) {
+    } else if (route === '/login' && session.user) {
       if (resumePath) { location.replace(resumePath); return; }
       navigate('/account', { replace: true });
     } else if (route === '/account') {
@@ -280,11 +300,13 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
     event.preventDefault();
     navigate(destination);
   }
-  button.addEventListener('click', event => followLink(event, button.getAttribute('href')));
+  for (const link of [desktopAccount, mobileAccount]) {
+    link.addEventListener('click', event => followLink(event, link.getAttribute('href')));
+  }
   page.querySelectorAll('header a').forEach(link => {
-    link.addEventListener('click', event => { if (returnUrl !== '/') followLink(event, returnUrl); });
+    link.addEventListener('click', event => { if (returnUrl) followLink(event, returnUrl); });
   });
-  window.addEventListener('popstate', () => renderRoute());
+  watchRoute(renderRoute);
 
   usageSpace.addEventListener('change', loadUsage);
   nameForm.addEventListener('submit', async event => {
@@ -293,12 +315,12 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
     const input = nameForm.elements.display_name;
     if (control.disabled) return;
     const version = routeVersion;
-    const id = state.user?.id;
+    const id = session.user?.id;
     control.disabled = input.disabled = true;
     status.textContent = '';
     try {
       const updated = await auth.updateProfile({display_name: input.value.trim()});
-      if (state.user?.id === id) state.user = updated;
+      if (session.user?.id === id) session.user = updated;
       if (version === routeVersion) {
         input.value = updated.display_name;
         status.textContent = '名称已保存。';
@@ -329,7 +351,7 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
         if (version === routeVersion) status.textContent = '正在确认登录状态…';
         await refreshAccount();
         const expectedEmail = authenticatedEmail ?? data.email.trim().toLowerCase();
-        if (state.user?.email?.toLowerCase() !== expectedEmail.toLowerCase()) {
+        if (session.user?.email?.toLowerCase() !== expectedEmail.toLowerCase()) {
           throw new Error(authenticatedEmail ? '无法读取登录状态，请重新登录。' : '暂时无法确认本次登录，请稍后重试。');
         }
         if (version === routeVersion) {
@@ -369,5 +391,5 @@ export function initAccount(root, workbench, { syncTools, stopPlayback, refreshC
     });
   });
 
-  renderRoute();
+  renderRoute(currentRoute());
 }

@@ -2,10 +2,13 @@ import { creation, projects } from '../../services/project-api.js';
 import { auth } from '../../services/auth-api.js';
 import { brandLink, skyBackground } from '../../app/appearance.js';
 import { initCustomSelects } from '../../shared/select.js';
+import { lastProjectStage, loginUrl, shiguangArchivePath, workbenchUrl } from '../../app/router.js';
+import { progressLabel } from '../creation/history.js';
 import './library.css';
+import '../auth/account.css';
 
 const creators = new Set(['workspace_owner', 'workspace_admin', 'creator']);
-const historyLogin = '/login?next=%2Fhistory';
+const historyLogin = () => loginUrl('/history');
 
 export function mountProjectHistory(root) {
   document.title = '历史记录 · 小店导演';
@@ -24,6 +27,14 @@ export function mountProjectHistory(root) {
             <select class="projects-input" aria-label="工作空间"></select>
           </label>
         </div>
+        <section class="projects-examples" aria-labelledby="projects-examples-label">
+          <h2 id="projects-examples-label">创作示例</h2>
+          <a class="projects-example-card" href="${shiguangArchivePath}">
+            <img src="/cases/shiguang/poster.jpg" alt="" width="56" height="70">
+            <div><strong>《今天，在这儿喝》</strong><span>拾光咖啡小店 · 成片、分镜提示词、导演对话</span></div>
+            <span aria-hidden="true" class="projects-example-action">查看示例 →</span>
+          </a>
+        </section>
         <details class="projects-new" hidden>
           <summary class="floating-pill cursor-pointer px-4 py-2 text-sm font-medium">新建项目</summary>
           <form class="projects-form">
@@ -103,7 +114,7 @@ export function mountProjectHistory(root) {
         const anchor = document.createElement('a');
         const name = document.createElement('strong');
         const action = document.createElement('span');
-        anchor.href = '/workbench?project=' + encodeURIComponent(project.id);
+        anchor.href = workbenchUrl({project: project.id, stage: project.progress?.shots ? lastProjectStage(project.id) : 'chat'});
         name.textContent = project.title;
         action.textContent = '继续创作';
         const summary = document.createElement('div');
@@ -115,6 +126,12 @@ export function mountProjectHistory(root) {
           time.dateTime = project.updated_at;
           time.textContent = dateFormat.format(date);
           summary.append(time);
+        }
+        if (project.progress) {
+          const progress = document.createElement('span');
+          progress.className = 'projects-item-progress';
+          progress.textContent = progressLabel(project.progress);
+          summary.append(progress);
         }
         anchor.append(summary, action);
         const remove = document.createElement('button');
@@ -134,7 +151,7 @@ export function mountProjectHistory(root) {
     } catch (error) {
       if (request !== listRequest) return;
       if (error.status === 401) {
-        location.replace(historyLogin);
+        location.replace(historyLogin());
         return;
       }
       listStatus.textContent = error.message;
@@ -159,7 +176,7 @@ export function mountProjectHistory(root) {
       await loadProjects();
       if (!notice.hidden) undo.focus();
     } catch (error) {
-      if (error.status === 401) location.replace(historyLogin);
+      if (error.status === 401) location.replace(historyLogin());
       else confirmError.textContent = error.message;
     } finally {
       confirmRemove.disabled = cancelRemove.disabled = false;
@@ -177,7 +194,7 @@ export function mountProjectHistory(root) {
       noticeStatus.textContent = `已恢复「${project.title}」的历史记录。`;
       await loadProjects();
     } catch (error) {
-      if (error.status === 401) location.replace(historyLogin);
+      if (error.status === 401) location.replace(historyLogin());
       else if (lastRemoved === project) noticeStatus.textContent = error.message;
     } finally {
       undo.disabled = false;
@@ -208,10 +225,10 @@ export function mountProjectHistory(root) {
     updateForm();
     try {
       const project = await creation.start(selectedWorkspace, {title: name, request_key: attempt.key});
-      location.assign('/workbench?project=' + encodeURIComponent(project.id));
+      location.assign(workbenchUrl({project: project.id}));
     } catch (error) {
       if (error.status === 401) {
-        location.replace(historyLogin);
+        location.replace(historyLogin());
         return;
       }
       creating = false;
@@ -231,7 +248,7 @@ export function mountProjectHistory(root) {
       await loadProjects();
     } catch (error) {
       if (error.status === 401) {
-        location.replace(historyLogin);
+        location.replace(historyLogin());
       } else {
         listStatus.textContent = error.message;
         retry.hidden = false;

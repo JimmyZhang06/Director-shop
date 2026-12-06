@@ -1,3 +1,5 @@
+import { productionState } from './state.js';
+import { editorState } from '../storyboard/state.js';
 import { state } from '../../app/state.js';
 import { showToast } from '../../shared/dom.js';
 import { getTotalDuration } from '../storyboard/model.js';
@@ -7,10 +9,10 @@ export function exportPackage() {
     shop_name: state.shopName,
     project_title: state.projectTitle,
     brief: state.brief,
-    storyboard_version: state.storyboardVersion,
-    review_status: state.production.status,
+    storyboard_version: editorState.storyboardVersion,
+    review_status: productionState.status,
     total_duration_seconds: getTotalDuration(),
-    shots: state.shots.map(s => ({
+    shots: editorState.shots.map(s => ({
       code: s.code, role: s.role, duration: s.duration,
       shot_size: s.shotSize, camera_motion: s.cameraMotion,
       transition: s.transition, lighting: s.lighting, script: s.script, prompt: s.prompt
@@ -20,7 +22,7 @@ export function exportPackage() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `DIRECTOR_${state.storyboardVersion}_Package.json`;
+  a.download = `DIRECTOR_${editorState.storyboardVersion}_Package.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();

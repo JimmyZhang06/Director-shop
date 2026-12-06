@@ -1,0 +1,5 @@
+.studio-archive {scroll-margin-top:12px;}
+.studio-archive video {display:block;width:min(100%,250px);aspect-ratio:9/16;border-radius:14px;background:#241e1a;margin:10px auto;object-fit:contain;}
+.studio-archive-source {margin-top:10px;}
+.studio-archive summary {cursor:pointer;font-size:.92rem;font-weight:600;padding-block:7px;}
+.studio-archive pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:290px;overflow:auto;}

@@ -1,4 +1,6 @@
+import asyncio
 import logging
+from contextlib import asynccontextmanager, suppress
 from time import monotonic
 from uuid import uuid4
 
@@ -10,10 +12,35 @@ from sqlalchemy import text
 
 from . import admin, assets, auth, catalog, config, creation, images, projects, references, speech, videos, workspaces
 from .agent import runs
+from .creation_worker import process_next
 from .security import Db, redis
 
-app = FastAPI(title="DIRECTOR API", version="1.0.0")
 log = logging.getLogger("uvicorn.error")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    async def work():
+        while True:
+            try:
+                if not await asyncio.to_thread(process_next):
+                    await asyncio.sleep(0.4)
+            except Exception as error:
+                log.warning("creation worker unavailable error=%s", type(error).__name__)
+                await asyncio.sleep(2)
+
+    workers = [asyncio.create_task(work()) for _ in range(2)]
+    try:
+        yield
+    finally:
+        for worker in workers:
+            worker.cancel()
+        for worker in workers:
+            with suppress(asyncio.CancelledError):
+                await worker
+
+
+app = FastAPI(title="DIRECTOR API", version="1.0.0", lifespan=lifespan)
 
 
 def error(request, status, code, message, headers=None):

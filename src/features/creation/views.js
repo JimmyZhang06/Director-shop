@@ -32,13 +32,19 @@ export function link(text, href, primary = false) {
   return anchor;
 }
 
+export function collection(label, content, className = '') {
+  const menu = node('details', '', 'studio-collection ' + className);
+  menu.append(node('summary', label), content);
+  return menu;
+}
+
 export function time(seconds) {
   const value = Math.round(seconds || 0);
   return String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0');
 }
 
 export function total(items = []) {
-  return items.reduce((seconds, item) => seconds + item.duration, 0);
+  return Math.round(items.reduce((seconds, item) => seconds + item.duration, 0) * 100) / 100;
 }
 
 export function thumbnail(shot, className) {
@@ -106,16 +112,43 @@ export function cardTitle(record, approved, sample) {
   return sample ? text + ' · 示例' : text + (version ? ' · v' + version : '');
 }
 
-export function artifactCard(record, {open, confirm, canConfirm, approved, sample, changes}) {
+export function sceneTitle(label) {
+  const title = label?.trim() || '';
+  return title.replace(/^(?:开场|主体[一二三四五六七八九\d]*|中段|延续|收尾|结尾)[：:]\s*/, '') || title;
+}
+
+export function artifactCard(record, {open, confirm, canConfirm, approved, sample, changes, compact, expanded}) {
   const result = record.result;
   const card = node('article', '', 'director-reply studio-artifact');
+  const viewLabel = {script: '查看完整剧本', storyboard: '查看分镜', text: '查看文字稿'};
+  const view = button(compact && expanded ? '收起' + kinds[record.kind] : viewLabel[record.kind], () => open(record));
+  view.setAttribute('aria-expanded', String(Boolean(expanded)));
   const top = node('div', '', 'studio-artifact-top');
-  top.append(node('h3', cardTitle(record, approved, sample)));
-  if (result.mock && !sample) top.append(node('span', 'Mock', 'studio-chip'));
+  if (compact) {
+    card.classList.add('studio-work-card');
+    card.dataset.kind = record.kind;
+    const title = node('div', '', 'studio-work-title');
+    title.append(node('h3', kinds[record.kind]), node('span', approved ? '已确认' : '草稿', 'studio-card-state'));
+    if (result.mock && !sample) title.append(node('span', 'Mock', 'studio-chip'));
+    view.classList.add('studio-card-open');
+    top.append(title, view);
+  } else {
+    top.append(node('h3', cardTitle(record, approved, sample)));
+    if (result.mock && !sample) top.append(node('span', 'Mock', 'studio-chip'));
+  }
   card.append(top);
   if (record.status === 'stale') card.append(node('p', '基于旧版本生成，可查看和比较。', 'studio-subtle'));
-  if (result.message) card.append(markdown(result.message, 'studio-summary'));
-  if (record.kind === 'script') {
+  if (!compact && result.message) card.append(markdown(result.message, 'studio-summary'));
+  if (compact && record.kind === 'script') {
+    const {segments} = result;
+    const opening = segments.find(item => item.voiceover);
+    card.append(node('p', total(segments) + ' 秒 · ' + segments.length + ' 段', 'studio-subtle'));
+    if (opening) card.append(node('p', opening.voiceover, 'studio-card-excerpt'));
+  } else if (compact && record.kind === 'storyboard') {
+    card.append(node('p', total(result.shots) + ' 秒 · ' + result.shots.length + ' 镜', 'studio-subtle'));
+    const story = result.shots.slice(0, 3).map(shot => sceneTitle(shot.role)).filter(Boolean);
+    if (story.length) card.append(node('p', story.join(' → ') + (result.shots.length > story.length ? '…' : ''), 'studio-card-excerpt'));
+  } else if (record.kind === 'script') {
     const rows = node('div', '', 'studio-snippets');
     for (const item of result.segments.slice(0, 3)) {
       const line = node('div');
@@ -134,16 +167,18 @@ export function artifactCard(record, {open, confirm, canConfirm, approved, sampl
   } else {
     card.append(markdown(result.title || result.caption, 'studio-copy-preview'));
   }
-  if (changes.length) {
+  if (compact && changes.length) card.append(node('p', changes[0] + (changes.length > 1 ? '等 ' + changes.length + ' 处改动' : ''), 'studio-subtle'));
+  else if (changes.length) {
     const list = node('ul', '', 'studio-changes');
     for (const change of changes.slice(0, 5)) list.append(node('li', change));
     card.append(list);
   }
-  const actions = node('div', '', 'studio-actions');
-  const viewLabel = {script: '查看完整剧本', storyboard: '查看分镜', text: '查看文字稿'};
-  actions.append(button(viewLabel[record.kind], () => open(record)));
-  if (canConfirm) actions.append(button(record.kind === 'script' ? '确认剧本' : changes.length ? '应用修改' : '确认分镜', () => confirm(record), true));
-  card.append(actions);
+  if (!compact) {
+    const actions = node('div', '', 'studio-actions');
+    actions.append(view);
+    if (canConfirm) actions.append(button(record.kind === 'script' ? '确认剧本' : changes.length ? '应用修改' : '确认分镜', () => confirm(record), true));
+    card.append(actions);
+  }
   return card;
 }
 
@@ -169,7 +204,7 @@ function labeledMarkdown(label, value) {
   return section;
 }
 
-export function scriptPanel(record, {editable, save, edit, cancel, draft, draftChanged, confirm, canConfirm, copy, storyboard}) {
+export function scriptPanel(record, {editable, save, edit, cancel, draft, draftChanged, confirm, canConfirm, copy, storyboard, refined}) {
   const body = node('section', '', 'studio-detail');
   const actions = node('div', '', 'studio-actions');
   const segments = record.result.segments;
@@ -196,29 +231,49 @@ export function scriptPanel(record, {editable, save, edit, cancel, draft, draftC
     body.append(form);
     return body;
   }
+  if (refined) body.classList.add('studio-sheet');
+  const head = node('header', '', 'studio-reading-head studio-reading-actions');
+  const title = node('div', '', 'studio-reading-head');
+  title.append(node('h3', '完整剧本'), node('p', total(segments) + ' 秒 · ' + segments.length + ' 段', 'studio-subtle'));
+  head.append(title);
+  if (canConfirm) head.append(button('确认剧本', confirm, true));
+  else if (storyboard) head.append(button(storyboard.label, storyboard.open, true));
+  body.append(head);
   let offset = 0;
   for (const [index, item] of segments.entries()) {
-    const segment = node('article', '', 'studio-segment');
-    segment.append(node('span', time(offset) + ' – ' + time(offset + item.duration), 'studio-time'),
-      node('h3', '第 ' + (index + 1) + ' 段 · ' + item.label),
-      labeledMarkdown('口播', item.voiceover), labeledMarkdown('字幕', item.subtitle),
-      labeledMarkdown('拍摄画面', item.visual));
+    const segment = node('article', '', 'studio-segment studio-script-beat');
+    const heading = node('header', '', 'studio-beat-head');
+    heading.append(node('h4', item.label || '第 ' + (index + 1) + ' 段'),
+      node('span', time(offset) + '–' + time(offset + item.duration), 'studio-time'));
+    segment.append(heading);
+    const content = node('div', '', 'studio-beat-content');
+    if (item.voiceover) {
+      const voice = node('blockquote', '', 'studio-script-voice');
+      voice.append(markdown(item.voiceover));
+      content.append(voice);
+    }
+    if (item.visual) content.append(labeledMarkdown('怎么拍', item.visual));
+    if (item.subtitle) {
+      const subtitles = node('details', '', 'studio-disclosure studio-subtitle');
+      subtitles.append(node('summary', '字幕'), markdown(item.subtitle));
+      content.append(subtitles);
+    }
+    segment.append(content);
     offset += item.duration;
     body.append(segment);
   }
-  actions.append(button('复制口播', () => copy(segments.map(item => item.voiceover).join('\n'))));
   if (editable) actions.append(button('修改剧本', editable));
-  if (canConfirm) actions.append(button('确认剧本', confirm, true));
-  if (storyboard) actions.append(button(storyboard.label, storyboard.open));
-  body.append(actions);
-  if (!storyboard && canConfirm) body.append(node('p', '确认剧本后，可以生成分镜并查看每镜的提示词。', 'studio-subtle'));
+  actions.append(button('复制口播', () => copy(segments.map(item => item.voiceover).join('\n'))));
+  if (canConfirm && storyboard) actions.append(button(storyboard.label, storyboard.open));
+  body.append(refined ? collection('剧本工具', actions, 'studio-sheet-tools') : actions);
   return body;
 }
 
-export function textPanel(record, {edit, editable, save, cancel, draft, draftChanged, copy, rewrite, showStoryboard}) {
+export function textPanel(record, {edit, editable, save, cancel, draft, draftChanged, copy, rewrite, showStoryboard, refined}) {
   const body = node('section', '', 'studio-detail');
   const form = node('form', '', 'studio-edit-form');
   const inputs = {};
+  if (refined && !edit) body.classList.add('studio-sheet');
   for (const [key, label] of Object.entries(copyFields)) {
     if (edit) {
       const entry = field(label, draft?.text?.[key] ?? record.result[key], {rows: key === 'title' ? 1 : 3, max: key === 'title' ? 240 : 2000});
@@ -230,7 +285,7 @@ export function textPanel(record, {edit, editable, save, cancel, draft, draftCha
       const actions = node('div', '', 'studio-actions');
       actions.append(button('复制', () => copy(record.result[key])));
       if (rewrite) actions.append(button('请导演改写', () => rewrite(key)));
-      head.append(node('h3', label), actions);
+      head.append(node('h3', label), refined ? collection('编辑与复制', actions, 'studio-inline-tools') : actions);
       section.append(head, markdown(record.result[key]));
       body.append(section);
     }
@@ -244,25 +299,42 @@ export function textPanel(record, {edit, editable, save, cancel, draft, draftCha
     const actions = node('div', '', 'studio-actions');
     if (editable) actions.append(button('编辑文字稿', editable));
     actions.append(button('复制整份文字稿', () => copy(Object.entries(copyFields).map(([key, label]) => label + '\n' + record.result[key]).join('\n\n'))));
-    if (showStoryboard) actions.append(button('根据剧本生成分镜', showStoryboard));
-    body.append(actions);
+    if (showStoryboard && !refined) actions.append(button('根据剧本生成分镜', showStoryboard));
+    if (refined) {
+      const footer = node('div', '', 'studio-sheet-footer');
+      footer.append(collection('文字稿工具', actions));
+      if (showStoryboard) footer.append(button('根据剧本生成分镜', showStoryboard, true));
+      body.append(footer);
+    } else body.append(actions);
   }
   return body;
 }
 
 export function storyboardPanel(record, {
-  sample, canConfirm, confirm, production, changes, onDispose, viewedShot, viewShot, editShot,
-  editPrompts, askDirector, save, cancel, draft, draftChanged, copy,
+  sample, canConfirm, confirm, production, changes, onDispose, viewedShot, viewShot, editShot, sourceVersion, refined,
+  editPrompts, askDirector, save, cancel, draft, draftChanged, copy, showPrompts, setShowPrompts,
 }) {
   const shots = record.result.shots;
   const body = node('section', '', 'studio-detail studio-storyboard');
+  if (refined) body.classList.add('studio-film');
   const preview = node('div', '', 'studio-preview');
   const timeline = node('div', '', 'studio-timeline');
+  const shotPrompts = node('details', '', 'studio-disclosure studio-shot-resources');
   const prompts = node('div', '', 'studio-shot-prompts');
+  shotPrompts.open = Boolean(showPrompts || editShot);
+  shotPrompts.append(node('summary', '生成提示词'), prompts);
+  shotPrompts.addEventListener('toggle', () => setShowPrompts?.(shotPrompts.open));
   timeline.setAttribute('aria-label', '镜头时间轴');
+  timeline.toggleAttribute('data-wrap-shots', shots.length <= 6);
   const actions = node('div', '', 'studio-actions');
+  const shotActions = node('div', '', 'studio-film-actions');
+  const toolsPanel = node('div', '', 'studio-film-tools-panel');
+  const referenceGroup = node('div');
+  const tools = collection('镜头工具', toolsPanel, 'studio-film-tools');
+  tools.open = Boolean(showPrompts || editShot);
   let current = 0;
   let timer = null;
+  let referenceVisible = false;
   const stop = () => {
     clearTimeout(timer);
     timer = null;
@@ -270,10 +342,12 @@ export function storyboardPanel(record, {
   };
   const play = button('逐镜播放', () => {
     if (timer) { stop(); return; }
-    if (current === shots.length - 1) show(0);
+    referenceVisible = true;
+    show(current === shots.length - 1 ? 0 : current);
     play.textContent = '暂停预览';
     advance();
   });
+  if (refined) play.classList.add('studio-text-button');
   play.disabled = Boolean(editShot);
   const advance = () => {
     timer = setTimeout(() => {
@@ -293,7 +367,8 @@ export function storyboardPanel(record, {
     frame.className = 'studio-frame';
     frame.disabled = Boolean(editShot);
     frame.setAttribute('aria-label', '跳到第 ' + (index + 1) + ' 镜');
-    frame.append(thumbnail(shot), node('span', '第 ' + (index + 1) + ' 镜 · ' + shot.duration + ' 秒'));
+    frame.append(node('span', refined ? String(index + 1).padStart(2, '0') : '第 ' + (index + 1) + ' 镜'),
+      node('strong', sceneTitle(shot.role) || '未命名镜头'));
     timeline.append(frame);
     return frame;
   });
@@ -303,12 +378,43 @@ export function storyboardPanel(record, {
     const shot = shots[index];
     viewShot(shot.id);
     const summary = node('div', '', 'studio-preview-copy');
-    summary.append(node('span', time(offsets[index]) + ' – ' + time(offsets[index] + shot.duration), 'studio-time'),
-      node('h3', '第 ' + (index + 1) + ' 镜 · ' + shot.role),
-      labeledMarkdown('拍摄内容', shot.prompt),
-      labeledMarkdown('口播', shot.script),
-      node('p', [shot.shotSize, shot.cameraMotion, sample ? '示例素材' : '示意画面'].filter(Boolean).join(' · '), 'studio-subtle'));
-    preview.replaceChildren(thumbnail(shot, 'studio-preview-image'), summary);
+    const heading = node('div', '', 'studio-beat-head');
+    const range = time(offsets[index]) + '–' + time(offsets[index] + shot.duration);
+    heading.append(node('h4', sceneTitle(shot.role) || '第 ' + (index + 1) + ' 镜'));
+    if (!refined) heading.append(node('span', range, 'studio-time'));
+    summary.append(heading);
+    if (shot.prompt) summary.append(labeledMarkdown('怎么拍', shot.prompt));
+    if (shot.script) summary.append(labeledMarkdown('口播', shot.script));
+    else summary.append(node('p', '无口播', 'studio-ambient'));
+    const setup = [shot.shotSize, shot.cameraMotion].filter(Boolean).join(' · ');
+    if (setup) summary.append(node('p', setup, 'studio-subtle'));
+    const options = node('div', '', 'studio-actions');
+    if (askDirector && !editShot) {
+      const label = '用对话修改第 ' + (index + 1) + ' 镜';
+      const request = button(refined ? '用对话改这一镜' : label, () => askDirector(shot.id));
+      if (refined) {
+        request.setAttribute('aria-label', label);
+        request.classList.add('studio-text-button');
+        shotActions.replaceChildren(request);
+      } else options.append(request);
+    }
+    const reference = node('details', '', 'studio-disclosure studio-reference');
+    reference.open = referenceVisible;
+    reference.addEventListener('toggle', () => {
+      if (reference.isConnected) referenceVisible = reference.open;
+    });
+    reference.append(node('summary', sample ? '查看示例图' : '查看示意图'), thumbnail(shot, 'studio-preview-image'));
+    if (refined) {
+      const frame = node('figure', '', 'studio-hero-frame');
+      const photo = thumbnail(shot, 'studio-hero-image');
+      photo.alt = '';
+      photo.loading = 'eager';
+      const caption = node('figcaption', '', 'studio-hero-caption');
+      caption.append(node('span', range, 'studio-hero-time'), node('span', sample ? '示例图' : '示意图', 'studio-hero-source'));
+      frame.append(photo, caption);
+      preview.replaceChildren(frame, summary);
+      referenceGroup.replaceChildren(reference);
+    } else preview.replaceChildren(summary, options, reference);
     prompts.replaceChildren();
     if (editShot === shot.id) {
       const form = node('form', '', 'studio-edit-form studio-segment');
@@ -336,17 +442,26 @@ export function storyboardPanel(record, {
       if (!custom) section.append(node('p', '使用此镜头的默认描述', 'studio-subtle'));
       grid.append(section);
     }
-    const options = node('div', '', 'studio-actions');
-    if (editPrompts) options.append(button('编辑第 ' + (index + 1) + ' 镜提示词', () => editPrompts(shot.id)));
-    if (askDirector) options.append(button('用对话修改第 ' + (index + 1) + ' 镜', () => askDirector(shot.id)));
-    prompts.append(grid, options);
+    if (editPrompts) grid.append(button('编辑第 ' + (index + 1) + ' 镜提示词', () => editPrompts(shot.id)));
+    prompts.append(grid);
   }
   show(Math.max(0, shots.findIndex(shot => shot.id === (editShot || viewedShot))));
   onDispose(stop);
   actions.append(play);
-  if (canConfirm && !editShot) actions.append(button(changes.length ? '应用修改' : '确认分镜', confirm, true));
-  if (production && !editShot) actions.append(link('进入制作工作台', production, true));
-  body.append(timeline, preview, prompts, node('p', shots.length + ' 镜 · 总时长 ' + total(shots) + ' 秒', 'studio-subtle'), actions);
+  const head = node('header', '', 'studio-reading-head studio-reading-actions');
+  const intro = node('div', '', 'studio-reading-head');
+  const info = [total(shots) + ' 秒', shots.length + ' 镜'];
+  if (sourceVersion) info.push('剧本 v' + sourceVersion);
+  intro.append(node('h3', '分镜'), node('p', info.join(' · '), 'studio-subtle'));
+  head.append(intro);
+  if (canConfirm && !editShot) head.append(button(changes.length ? '应用修改' : '确认分镜', confirm, true));
+  else if (production && !editShot) head.append(link('进入制作工作台', production, true));
+  if (refined) {
+    toolsPanel.append(actions, referenceGroup, shotPrompts);
+    const footer = node('div', '', 'studio-sheet-footer studio-film-footer');
+    footer.append(shotActions, tools);
+    body.append(head, timeline, preview, footer);
+  } else body.append(head, timeline, preview, shotPrompts, actions);
   if (changes.length) {
     const list = node('ul', '', 'studio-changes');
     for (const change of changes) list.append(node('li', change));

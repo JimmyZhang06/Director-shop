@@ -1,0 +1,186 @@
+.editor-shot-chip {
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(30, 34, 39, 0.1);
+}
+
+.editor-shot-chip[aria-pressed="true"] {
+  background: #1e2227;
+  color: white;
+}
+
+.editor-chip-meta { color: #4e5661; }
+.editor-shot-chip[aria-pressed="true"] .editor-chip-meta { color: #dfe7f1; }
+.editor-preview-heading {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 8px;
+  margin-bottom: 7px;
+}
+.editor-preview-heading h3 { font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
+.editor-preview-heading span { color: #4e5661; font-size: 13px; }
+
+.editor-quiet-button {
+  min-height: 2.5rem;
+  padding-inline: 0.625rem;
+  color: #4e5661;
+  font-size: 0.8125rem;
+}
+
+.editor-preview {
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-preview-frame {
+  flex: 1;
+  min-height: 0;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.editor-preview-frame img {
+  object-fit: contain;
+}
+
+.editor-parameters {
+  padding: 0.5rem 0.25rem;
+}
+
+@media (min-width: 1024px) {
+  .editor-layout {
+    display: grid;
+    grid-template-columns: clamp(10rem, 16vw, 17rem) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: clamp(0.75rem, 1.2vw, 1.25rem);
+    padding-bottom: 1rem;
+  }
+
+  .editor-panes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(13rem, 29%);
+    grid-template-rows: minmax(0, 1fr);
+    gap: inherit;
+  }
+
+  .editor-editing {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 1rem;
+    min-width: 0;
+    padding: clamp(0.875rem, 1.5vw, 1.5rem);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.68);
+    box-shadow: 0 18px 36px -24px rgba(30, 38, 52, 0.22);
+  }
+
+  #editorDesktopHeading {
+    grid-column: 1 / -1;
+  }
+
+  .editor-chat {
+    order: 1;
+  }
+
+  #copilotStream {
+    padding-top: 0;
+  }
+
+  .editor-preview-frame {
+    flex: 0 1 auto;
+    aspect-ratio: 3 / 4;
+    border: 2px solid white;
+  }
+
+  .editor-preview-frame img {
+    object-fit: cover;
+  }
+
+  .editor-parameters {
+    padding: 0 0.125rem 0.25rem 0;
+  }
+
+  .editor-shot-chip {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .editor-shot-chip:hover,
+  .editor-shot-chip[aria-pressed="true"] {
+    background: white;
+    color: #1e2227;
+    border-color: rgba(30, 34, 39, 0.18);
+  }
+
+  #manualEditorBody :is(select, input[type="text"]) {
+    height: 2.5rem;
+  }
+
+  #fieldDuration {
+    margin-top: 1.125rem;
+  }
+}
+
+@media (max-width: 1023px) {
+  .editor-panes {
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    height: var(--editor-pane-height, auto);
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    overflow-anchor: none;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    --pane-edge-fade: linear-gradient(to right, transparent, #000 0.5rem, #000 calc(100% - 0.5rem), transparent);
+    -webkit-mask-image: var(--pane-edge-fade);
+    mask-image: var(--pane-edge-fade);
+  }
+
+  .editor-panes::-webkit-scrollbar {
+    display: none;
+  }
+
+  .editor-editing {
+    display: contents;
+  }
+
+  .editor-pane {
+    flex: 0 0 100%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    padding-inline: 0.5rem;
+  }
+
+  .editor-pane:focus { outline: none; }
+
+  .editor-chat {
+    height: var(--editor-chat-height, auto);
+    min-height: 10rem;
+  }
+
+  #copilotStream { overscroll-behavior-y: contain; }
+
+  .editor-chat-composer { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+
+  .editor-parameters { overflow: visible; }
+
+  .editor-preview-frame {
+    flex: none;
+    height: clamp(12rem, 59dvh, 37rem);
+    touch-action: pan-x pinch-zoom;
+    user-select: none;
+  }
+}
+
+@media (max-width: 479px) {
+  #manualEditorBody :is(input, textarea, select) { font-size: 1rem; }
+}
+
+@media (max-width: 1023px) {
+  #copilotInput { font-size: 1rem; }
+
+  .editor-parameters { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+
+  .app-shell[data-keyboard] .editor-chat-composer { padding-bottom: 0.5rem; }
+  .app-shell[data-keyboard] .copilot-shortcuts { display: none; }
+}
